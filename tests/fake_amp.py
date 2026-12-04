@@ -16,7 +16,9 @@ from aioepisode.const import (
     STATUS_OK,
     STATUS_STANDBY,
     TYPE_DEVICE_REBOOT,
+    AUTO_MODE_POWER_BUTTON,
     TYPE_GET_AMPNAME,
+    TYPE_GET_AUTOMODE,
     TYPE_GET_BRIDGEMODE,
     TYPE_GET_DELAYMS,
     TYPE_GET_DSPPRESET,
@@ -121,6 +123,7 @@ class FakeEpisodeAmp:
         self.amp_name = "Lab Amp"
         self.power = "1"
         self.standby = False
+        self.automode = str(AUTO_MODE_POWER_BUTTON)
         self.inject_status: int | None = None
         n = self.zone_count
         ni = self.input_count
@@ -348,6 +351,8 @@ class FakeEpisodeAmp:
             return self.amp_name
         if msg_type == TYPE_GET_POWERSTATUS:
             return self.power
+        if msg_type == TYPE_GET_AUTOMODE:
+            return self.automode
         if msg_type == TYPE_GET_IP:
             return self.ip
         if msg_type == TYPE_GET_TEMPERATURE:

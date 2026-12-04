@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from .const import MODEL_GENERIC
+from .const import AUTO_MODE_POWER_BUTTON, MODEL_GENERIC
 
 
 @dataclass
@@ -67,12 +67,19 @@ class AmpState:
     model: str = MODEL_GENERIC
     power_on: bool = True
     standby: bool = False
+    # Web UI Power Mode: 0=Power Button, 1=Voltage Trigger, 2=Audio Sense.
+    auto_mode: int = AUTO_MODE_POWER_BUTTON
     last_status: int | None = None
     last_type: str | None = None
     temperature: str | None = None
     ip: dict[str, str] = field(default_factory=dict)
     inputs: list[InputState] = field(default_factory=list)
     zones: list[ZoneState] = field(default_factory=list)
+
+    @property
+    def manual_power_controls(self) -> bool:
+        """True when amp/zone power should be exposed (Power Button mode only)."""
+        return self.auto_mode == AUTO_MODE_POWER_BUTTON
 
     def zone(self, index: int) -> ZoneState:
         for item in self.zones:

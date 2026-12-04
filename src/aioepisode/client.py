@@ -23,8 +23,10 @@ from .const import (
     ATTR_STATUS,
     ATTR_TYPE,
     ATTR_VALUE,
+    AUTO_MODE_POWER_BUTTON,
     COMMAND_TIMEOUT_SECONDS,
     FRAME_LOG_MAX,
+    OUTPUT_GROUP_MAX,
     POWER_WAKE_SECONDS,
     POWER_WAKE_TIMEOUT_SECONDS,
     SEND_TERMINATOR_LF,
@@ -39,6 +41,7 @@ from .const import (
     STATUS_VOLTAGE_TRIGGER,
     TYPE_DEVICE_REBOOT,
     TYPE_GET_AMPNAME,
+    TYPE_GET_AUTOMODE,
     TYPE_GET_BRIDGEMODE,
     TYPE_GET_DELAYMS,
     TYPE_GET_DSPPRESET,
@@ -79,7 +82,6 @@ from .const import (
     TYPE_SET_OUTPUTVOL,
     TYPE_SET_OUTPUTVOLSIGN,
     TYPE_SET_POWERSTATUS,
-    OUTPUT_GROUP_MAX,
     VOL_DOWN,
     VOL_UP,
     VOLUME_MAX,
@@ -293,6 +295,15 @@ class EpisodeClient:
         value = response.get(ATTR_VALUE, "0")
         return parse_bool01(str(value))
 
+    async def async_get_automode(self) -> int:
+        """Return Power Mode: 0=Power Button, 1=Voltage Trigger, 2=Audio Sense."""
+        response = await self.async_get(TYPE_GET_AUTOMODE)
+        value = response.get(ATTR_VALUE, str(AUTO_MODE_POWER_BUTTON))
+        try:
+            return int(str(value).strip())
+        except ValueError:
+            return AUTO_MODE_POWER_BUTTON
+
     async def async_set_powerstatus(self, on: bool) -> None:
         previous_timeout = self.command_timeout
         self.command_timeout = max(previous_timeout, POWER_WAKE_TIMEOUT_SECONDS)
@@ -353,6 +364,11 @@ class EpisodeClient:
             else:
                 raise
 
+        try:
+            auto_mode = await self.async_get_automode()
+        except EpisodeCommandError:
+            auto_mode = AUTO_MODE_POWER_BUTTON
+
         input_payload = (await self.async_get(TYPE_GET_INPUTNAME)).get(ATTR_VALUE)
         input_names = parse_indexed_map(input_payload, name_key="name")
         if not input_names:
@@ -407,6 +423,7 @@ class EpisodeClient:
             model=model or detected_model,
             power_on=power_on and not standby,
             standby=standby,
+            auto_mode=auto_mode,
             last_status=self.last_status,
             last_type=self.last_type,
             inputs=inputs,

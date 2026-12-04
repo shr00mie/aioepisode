@@ -135,6 +135,23 @@ def test_volume_mute_source_power() -> None:
                 assert state.zones[0].volume == 56
                 assert state.zones[0].source == 2
                 assert state.zones[0].muted is False
+                assert state.auto_mode == 0
+                assert state.manual_power_controls is True
+            finally:
+                await client.async_disconnect()
+
+    run(_test())
+
+
+def test_automode_audio_sense_hides_manual_power() -> None:
+    async def _test() -> None:
+        async with FakeEpisodeAmp() as amp:
+            amp.automode = "2"
+            client = await _client(amp)
+            try:
+                state = await client.async_poll()
+                assert state.auto_mode == 2
+                assert state.manual_power_controls is False
             finally:
                 await client.async_disconnect()
 

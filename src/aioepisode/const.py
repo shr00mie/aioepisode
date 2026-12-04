@@ -86,6 +86,7 @@ TYPE_DEVICE_REBOOT: Final = "device_reboot"
 
 TYPE_GET_AMPNAME: Final = "get_ampname"
 TYPE_GET_POWERSTATUS: Final = "get_powerstatus"
+TYPE_GET_AUTOMODE: Final = "get_automode"
 TYPE_GET_IP: Final = "get_ip"
 TYPE_GET_INPUTNAME: Final = "get_inputname"
 TYPE_GET_INPUTVOL: Final = "get_inputvol"
@@ -119,6 +120,7 @@ TYPE_GET_LIMITER: Final = "get_limiter"
 TYPE_GET_TEMPERATURE: Final = "get_temperature"
 
 TYPE_SET_POWERSTATUS: Final = "set_powerstatus"
+TYPE_SET_AUTOMODE: Final = "set_automode"
 TYPE_SET_OUTPUTVOL: Final = "set_outputvol"
 TYPE_SET_OUTPUTVOLSIGN: Final = "set_outputvolsign"
 TYPE_SET_MUTEOUTPUT: Final = "set_muteoutput"
@@ -161,6 +163,16 @@ STATUS_SIGNED_OUT: Final = 405
 STATUS_LOCKED: Final = 406
 STATUS_STANDBY: Final = 700
 STATUS_VOLTAGE_TRIGGER: Final = 701
+
+# Web UI Power Mode (deviceinfo.automode_item / autoonmethod); TCP get/set_automode.
+AUTO_MODE_POWER_BUTTON: Final = 0
+AUTO_MODE_VOLTAGE_TRIGGER: Final = 1
+AUTO_MODE_AUDIO_SENSE: Final = 2
+AUTO_MODE_LABELS: Final[dict[int, str]] = {
+    AUTO_MODE_POWER_BUTTON: "Power Button",
+    AUTO_MODE_VOLTAGE_TRIGGER: "Voltage Trigger",
+    AUTO_MODE_AUDIO_SENSE: "Audio Sense",
+}
 
 # Control4 DSP map (GET integers include Rock/Jazz/Custom1–8 beyond docs 0–2).
 DSP_PRESETS: Final[dict[str, int]] = {
