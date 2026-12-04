@@ -280,3 +280,42 @@ def test_zone_config_and_output_group_always_polled() -> None:
                 await client.async_disconnect()
 
     run(_test())
+
+
+def test_skips_mismatched_reply_before_turnonvol() -> None:
+    """A stale get_maxvol must not be applied as get_turnonvol."""
+
+    async def _test() -> None:
+        async with FakeEpisodeAmp() as amp:
+            client = await _client(amp)
+            try:
+                await client.async_set_dsp_field("set_maxvol", 0, "80")
+                await client.async_set_dsp_field("set_turnonvol", 0, "30")
+                amp.prepend_wrong_type = "get_maxvol"
+                state = await client.async_poll(include_dsp=False)
+                assert state.zones[0].max_vol == 80
+                assert state.zones[0].turn_on_vol == 30
+            finally:
+                await client.async_disconnect()
+
+    run(_test())
+
+
+def test_turnon_distinct_when_amp_mirrors_maxvol_on_get() -> None:
+    """SET turn-on must stick even if subsequent GET mirrors maxvol."""
+
+    async def _test() -> None:
+        async with FakeEpisodeAmp() as amp:
+            client = await _client(amp)
+            try:
+                await client.async_set_dsp_field("set_maxvol", 0, "80")
+                await client.async_set_dsp_field("set_turnonvol", 0, "30")
+                amp.turnon_mirrors_maxvol = True
+                state = await client.async_poll(include_dsp=False)
+                # Client reports what the amp GET says; coordinator reconciles.
+                assert state.zones[0].max_vol == 80
+                assert state.zones[0].turn_on_vol == 80
+            finally:
+                await client.async_disconnect()
+
+    run(_test())

@@ -535,14 +535,15 @@ class EpisodeClient:
         *,
         allow_login_retry: bool,
     ) -> dict[str, Any]:
+        expect_type = str(payload.get(ATTR_TYPE, ""))
         await self._async_send(payload)
-        response = await self._async_read_object()
+        response = await self._async_read_matching(expect_type)
         self._record(response)
         status = _status_of(response)
         if status == STATUS_LOGIN_REQUIRED and allow_login_retry:
             await self.async_login()
             await self._async_send(payload)
-            response = await self._async_read_object()
+            response = await self._async_read_matching(expect_type)
             self._record(response)
             status = _status_of(response)
         self._raise_for_status(status, response)
@@ -602,6 +603,28 @@ class EpisodeClient:
                 "utf8": text,
                 "type": msg_type,
             }
+        )
+
+    async def _async_read_matching(self, expect_type: str, *, max_skips: int = 10) -> dict[str, Any]:
+        """Read the next JSON object whose type matches the request.
+
+        The amp can emit unsolicited frames or stale replies; applying a
+        ``get_maxvol`` payload to ``get_turnonvol`` would couple the two knobs.
+        """
+        skipped = 0
+        while skipped <= max_skips:
+            obj = await self._async_read_object()
+            got = str(obj.get(ATTR_TYPE, ""))
+            if got == expect_type:
+                return obj
+            skipped += 1
+            _LOGGER.warning(
+                "Skipping unexpected amplifier reply type %s (wanted %s)",
+                got,
+                expect_type,
+            )
+        raise EpisodeCommandError(
+            f"Did not receive matching reply for {expect_type} after {max_skips} skips"
         )
 
     async def _async_read_object(self) -> dict[str, Any]:

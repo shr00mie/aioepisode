@@ -164,6 +164,10 @@ class FakeEpisodeAmp:
         self.limiter = default_indexed(_repeat("0", n), count=n)
         self.temperature = "42"
         self.prepend_unsol = False
+        # When set, next GET reply is preceded by a wrong-typed frame (e.g. get_maxvol).
+        self.prepend_wrong_type: str | None = None
+        # When True, get_turnonvol returns a copy of maxvol (firmware quirk).
+        self.turnon_mirrors_maxvol = False
         self.ip = {
             "ipaddress": "192.168.1.50",
             "gateway": "192.168.1.1",
@@ -269,6 +273,14 @@ class FakeEpisodeAmp:
         if self.prepend_unsol and replies:
             replies = [{ATTR_TYPE: "unsol_outputvol", ATTR_STATUS: STATUS_OK}, *replies]
             self.prepend_unsol = False
+        if self.prepend_wrong_type and replies:
+            wrong = {
+                ATTR_TYPE: self.prepend_wrong_type,
+                ATTR_STATUS: STATUS_OK,
+                ATTR_VALUE: self._get_value(self.prepend_wrong_type),
+            }
+            replies = [wrong, *replies]
+            self.prepend_wrong_type = None
         return replies
 
     def _apply_set(self, msg_type: str, value: Any) -> None:
@@ -355,7 +367,11 @@ class FakeEpisodeAmp:
             TYPE_GET_DSPPRESET: self.dsp,
             TYPE_GET_OUTPUTGROUP: self.output_group,
             TYPE_GET_MAXVOL: self.maxvol,
-            TYPE_GET_TURNONVOL: self.turnon,
+            TYPE_GET_TURNONVOL: (
+                [dict(item) for item in self.maxvol]
+                if self.turnon_mirrors_maxvol
+                else self.turnon
+            ),
             TYPE_GET_GAINOFFSET: self.gain,
             TYPE_GET_LOWTILTENABLE: self.low_tilt_en,
             TYPE_GET_LOWTILTFREQ: self.low_tilt_freq,
