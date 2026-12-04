@@ -1,31 +1,51 @@
 # aioepisode
 
-Asyncio TCP JSON client for **Episode EA-RSP** multi-zone amplifiers (verified on EA-RSP-8D-100; topology supports 2D/8D/12D/16D).
+Asyncio TCP JSON client for **Episode EA-RSP** multi-zone amplifiers (2D / 8D / 12D / 16D).
 
-Home Assistant talks to the amp only through this library (`episode_rsp` integration). The integration lists a **pinned PyPI** version in its `manifest.json` `requirements`.
+Used by the [Episode Amplifier](https://github.com/shr00mie/episode_rsp) Home Assistant integration.
 
 ## Install
 
 ```bash
-pip install aioepisode==0.1.0
+pip install aioepisode
 ```
 
-Development (from this tree):
+## Quick start
+
+```python
+import asyncio
+from aioepisode import EpisodeClient
+
+async def main() -> None:
+    client = EpisodeClient("192.168.1.50", 8080, "admin", "secret")
+    await client.async_connect()
+    try:
+        state = await client.async_poll()
+        print(state.name, "power_on=", state.power_on)
+        for zone in state.zones:
+            print(zone.index, zone.name, zone.volume, zone.muted)
+    finally:
+        await client.async_disconnect()
+
+asyncio.run(main())
+```
+
+## Protocol
+
+- Default TCP port `8080`
+- UTF-8 JSON frames (send JSON + LF; receive brace-balanced JSON)
+- Login required on every socket; status `402` triggers re-login
+- Status `403`: change the default web UI password first
+- Status `701`: amplifier is in Voltage Trigger mode
+- Zone and input counts come from GET indexed arrays; model SKU is inferred by the caller when needed
+
+## Development
 
 ```bash
 uv pip install -e .
 uv run pytest tests -q
 ```
 
-## Publish
+## License
 
-Releases are tagged (`v0.1.0`) and published to PyPI from GitHub Actions (trusted publishing). Do not cut a public release until live hardware validation is complete, unless you are intentionally publishing an early packaging surface.
-
-## Protocol notes
-
-- Default port `8080`
-- Send JSON + LF; receive brace-balanced bare JSON
-- Login required on every socket; status `402` triggers re-login
-- Status `403`: change the default web UI password
-- Status `701`: amplifier is in Voltage Trigger mode
-- Zone/input counts come from GET indexed arrays; model SKU is inferred (or forced by the integration)
+MIT
