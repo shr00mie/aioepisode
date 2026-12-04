@@ -1,0 +1,5 @@
+{
+  "type": "get_powerstatus",
+  "status": 200,
+  "value": "1"
+}

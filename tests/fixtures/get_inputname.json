@@ -1,0 +1,10 @@
+{
+  "type": "get_inputname",
+  "status": 200,
+  "value": [
+    {"index": 0, "name": "Sonos Port"},
+    {"index": 1, "name": "input2"},
+    {"index": 2, "name": "input3"},
+    {"index": 3, "name": "input4"}
+  ]
+}

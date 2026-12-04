@@ -1,0 +1,10 @@
+{
+  "type": "get_outputname",
+  "status": 200,
+  "value": [
+    {"index": 0, "value": "Family Room"},
+    {"index": 1, "value": "Dining Room"},
+    {"index": 2, "value": "Patio"},
+    {"index": 3, "value": "Patio"}
+  ]
+}

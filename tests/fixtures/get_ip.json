@@ -1,0 +1,11 @@
+{
+  "type": "get_ip",
+  "status": 200,
+  "value": {
+    "dhcp": "on",
+    "ipaddress": "192.168.1.162",
+    "gateway": "192.168.1.1",
+    "subnetmask": "255.255.255.0",
+    "dnsserver": "192.168.1.1"
+  }
+}

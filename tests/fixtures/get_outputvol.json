@@ -1,0 +1,10 @@
+{
+  "type": "get_outputvol",
+  "status": 200,
+  "value": [
+    {"index": 0, "value": "75"},
+    {"index": 1, "value": "75"},
+    {"index": 2, "value": "75"},
+    {"index": 3, "value": "75"}
+  ]
+}

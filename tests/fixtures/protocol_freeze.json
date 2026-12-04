@@ -1,0 +1,17 @@
+{
+  "captured_at": "2026-08-15",
+  "host": "192.168.1.162:8080",
+  "model": "EA-RSP-8D-100",
+  "send": "JSON+LF locked (amp also accepts NUL and unterminated JSON)",
+  "receive": "bare JSON, no NUL/LF terminator; brace-balanced parser",
+  "indexes": "0-3 stereo zones and analog inputs (not 0-7 channels)",
+  "volume_units": "0-100 percent (not dB)",
+  "get_value": "omit; amp also accepts all and index without requiring them",
+  "set_acks": "echo set_* type and status (docs mistyped get_* is wrong)",
+  "get_ip": "type get_ip (not get_ampname); value object ipaddress/gateway/subnetmask/dnsserver/dhcp",
+  "source_disconnected": "-1",
+  "power_off_status": "GET after set_powerstatus 0 returns status 200 value 0, not 700",
+  "temperature": "Celsius integer string when powered on; omitted/empty when off",
+  "login_rx_400_hex": "7b2274797065223a226c6f67696e222c22737461747573223a3430307d",
+  "get_ampname_rx_402_hex": "7b2274797065223a226765745f616d706e616d65222c22737461747573223a3430327d"
+}

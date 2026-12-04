@@ -1,0 +1,5 @@
+{
+  "type": "get_temperature",
+  "status": 200,
+  "value": "38"
+}
