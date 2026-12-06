@@ -23,8 +23,8 @@ jobs:
         run: |
           pip install build
           python -m build
+      # Trusted Publisher (OIDC) via the `pypi` environment — no API token.
       - name: Publish to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
-          password: ${{ secrets.PYPI_API_TOKEN }}
           skip-existing: true

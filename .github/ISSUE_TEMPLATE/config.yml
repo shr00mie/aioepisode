@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Home Assistant Community
+    url: https://community.home-assistant.io/
+    about: Ask “how do I…?” usage questions here. Use GitHub issues for library bugs and features.
+  - name: Episode Amplifier integration
+    url: https://github.com/shr00mie/episode_rsp/issues
+    about: Bugs in the Home Assistant integration belong in episode_rsp, not this library repo.

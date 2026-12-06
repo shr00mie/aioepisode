@@ -1,0 +1,77 @@
+name: Bug report
+description: Report a problem with the aioepisode library
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Search [existing issues](https://github.com/shr00mie/aioepisode/issues) first.
+        **Never paste amplifier passwords or tokens.** Redact credentials from logs and scripts.
+  - type: textarea
+    id: description
+    attributes:
+      label: Describe the bug
+      description: What went wrong?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: Minimal steps or a short script (use placeholders for host/password).
+      value: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: input
+    id: aioepisode_version
+    attributes:
+      label: aioepisode version
+      placeholder: 0.1.2
+    validations:
+      required: true
+  - type: input
+    id: python_version
+    attributes:
+      label: Python version
+      placeholder: 3.13.1
+    validations:
+      required: true
+  - type: dropdown
+    id: amp_model
+    attributes:
+      label: Amplifier model (if known)
+      options:
+        - EA-RSP-2D-200
+        - EA-RSP-8D-100
+        - EA-RSP-12D-100
+        - EA-RSP-16D-100
+        - Unknown / other
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or traceback
+      description: Paste relevant traceback. Redact passwords and tokens.
+      render: shell
+    validations:
+      required: false
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I searched existing issues and did not find a duplicate.
+          required: true
+        - label: I redacted credentials from any logs or scripts.
+          required: true

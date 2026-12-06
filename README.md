@@ -46,6 +46,14 @@ uv pip install -e .
 uv run pytest tests -q
 ```
 
+## Contributing
+
+Please read [CONTRIBUTING.md](CONTRIBUTING.md). Open a templated issue before non-trivial pull requests.
+
+## Security
+
+See [SECURITY.md](SECURITY.md) for private vulnerability reporting. Do not post passwords in public issues.
+
 ## License
 
 MIT
