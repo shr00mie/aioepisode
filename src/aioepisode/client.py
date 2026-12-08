@@ -10,6 +10,7 @@ import asyncio
 from collections import deque
 import json
 import logging
+import socket
 from typing import Any
 
 from .exceptions import (
@@ -217,6 +218,7 @@ class EpisodeClient:
 
     async def async_connect(self) -> None:
         self._reader, self._writer = await asyncio.open_connection(self.host, self.port)
+        self._enable_tcp_keepalive()
         self._recv_buffer = ""
         self._pending_objects = []
         self._logged_in = False
@@ -225,6 +227,24 @@ class EpisodeClient:
         except Exception:
             await self.async_disconnect()
             raise
+
+    def _enable_tcp_keepalive(self) -> None:
+        """Keep the amp session warm without opening extra TCP connections."""
+        if self._writer is None:
+            return
+        sock = self._writer.get_extra_info("socket")
+        if sock is None:
+            return
+        try:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+            if hasattr(socket, "TCP_KEEPIDLE"):
+                sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPIDLE, 60)
+            if hasattr(socket, "TCP_KEEPINTVL"):
+                sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPINTVL, 10)
+            if hasattr(socket, "TCP_KEEPCNT"):
+                sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPCNT, 3)
+        except OSError as err:
+            _LOGGER.debug("TCP keepalive not applied: %s", err)
 
     async def async_disconnect(self) -> None:
         writer = self._writer
@@ -263,12 +283,18 @@ class EpisodeClient:
         if value is not _OMIT:
             payload[ATTR_VALUE] = value
         async with self._lock:
-            if not self.connected:
-                await self.async_connect()
-            if expect_reply:
-                return await self._async_transact(payload, allow_login_retry=True)
-            await self._async_send(payload)
-            return None
+            try:
+                if not self.connected:
+                    await self.async_connect()
+                if expect_reply:
+                    return await self._async_transact(payload, allow_login_retry=True)
+                await self._async_send(payload)
+                return None
+            except (TimeoutError, ConnectionError, OSError):
+                # Drop the half-dead socket so the next call reconnects cleanly
+                # instead of reading stale frames or leaking amp sessions.
+                await self.async_disconnect()
+                raise
 
     async def async_get(self, msg_type: str) -> dict[str, Any]:
         response = await self.async_request(msg_type)
@@ -553,18 +579,22 @@ class EpisodeClient:
         allow_login_retry: bool,
     ) -> dict[str, Any]:
         expect_type = str(payload.get(ATTR_TYPE, ""))
-        await self._async_send(payload)
-        response = await self._async_read_matching(expect_type)
-        self._record(response)
-        status = _status_of(response)
-        if status == STATUS_LOGIN_REQUIRED and allow_login_retry:
-            await self.async_login()
+        try:
             await self._async_send(payload)
             response = await self._async_read_matching(expect_type)
             self._record(response)
             status = _status_of(response)
-        self._raise_for_status(status, response)
-        return response
+            if status == STATUS_LOGIN_REQUIRED and allow_login_retry:
+                await self.async_login()
+                await self._async_send(payload)
+                response = await self._async_read_matching(expect_type)
+                self._record(response)
+                status = _status_of(response)
+            self._raise_for_status(status, response)
+            return response
+        except (TimeoutError, ConnectionError, OSError):
+            await self.async_disconnect()
+            raise
 
     def _raise_for_status(self, status: int | None, response: dict[str, Any]) -> None:
         if status is None or status in (STATUS_OK, STATUS_REPEAT, STATUS_STANDBY):
