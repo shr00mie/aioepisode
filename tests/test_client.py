@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import socket
 
 import pytest
 
@@ -334,5 +335,43 @@ def test_turnon_distinct_when_amp_mirrors_maxvol_on_get() -> None:
                 assert state.zones[0].turn_on_vol == 80
             finally:
                 await client.async_disconnect()
+
+    run(_test())
+
+
+def test_tcp_keepalive_enabled() -> None:
+    async def _test() -> None:
+        async with FakeEpisodeAmp() as amp:
+            client = await _client(amp)
+            try:
+                sock = client._writer.get_extra_info("socket")
+                assert sock is not None
+                assert sock.getsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE) == 1
+            finally:
+                await client.async_disconnect()
+
+    run(_test())
+
+
+def test_timeout_disconnects_for_clean_reconnect() -> None:
+    async def _test() -> None:
+        async with FakeEpisodeAmp() as amp:
+            client = EpisodeClient(
+                amp.host,
+                amp.port,
+                amp.username,
+                amp.password,
+                command_timeout=0.2,
+            )
+            await client.async_connect()
+            assert client.connected
+            amp.drop_replies = True
+            with pytest.raises(TimeoutError):
+                await client.async_get_ampname()
+            assert client.connected is False
+            amp.drop_replies = False
+            assert await client.async_get_ampname() == "Lab Amp"
+            assert client.connected
+            await client.async_disconnect()
 
     run(_test())

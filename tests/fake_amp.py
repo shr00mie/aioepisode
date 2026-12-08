@@ -171,6 +171,8 @@ class FakeEpisodeAmp:
         self.prepend_wrong_type: str | None = None
         # When True, get_turnonvol returns a copy of maxvol (firmware quirk).
         self.turnon_mirrors_maxvol = False
+        # When True, accept/login but never write replies (timeout / hung API).
+        self.drop_replies = False
         self.ip = {
             "ipaddress": "192.168.1.50",
             "gateway": "192.168.1.1",
@@ -227,6 +229,8 @@ class FakeEpisodeAmp:
                     if msg.get(ATTR_TYPE) == TYPE_LOGIN and replies:
                         status = replies[0].get(ATTR_STATUS)
                         logged_in = status == STATUS_OK
+                    if self.drop_replies:
+                        continue
                     for reply in replies:
                         data = json.dumps(reply, separators=(",", ":")).encode("utf-8")
                         writer.write(data + self.terminator)
