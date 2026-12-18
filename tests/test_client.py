@@ -375,3 +375,27 @@ def test_timeout_disconnects_for_clean_reconnect() -> None:
             await client.async_disconnect()
 
     run(_test())
+
+
+def test_min_command_interval_paces_requests() -> None:
+    async def _test() -> None:
+        async with FakeEpisodeAmp() as amp:
+            client = EpisodeClient(
+                amp.host,
+                amp.port,
+                amp.username,
+                amp.password,
+                min_command_interval=0.05,
+            )
+            await client.async_connect()
+            loop = asyncio.get_running_loop()
+            start = loop.time()
+            await client.async_get_ampname()
+            await client.async_get_ampname()
+            await client.async_get_ampname()
+            elapsed = loop.time() - start
+            # Login reply -> 1st GET -> 2nd GET -> 3rd GET = 3 intervals (~150 ms).
+            assert elapsed >= 0.12
+            await client.async_disconnect()
+
+    run(_test())

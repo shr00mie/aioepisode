@@ -27,6 +27,7 @@ from .const import (
     AUTO_MODE_POWER_BUTTON,
     COMMAND_TIMEOUT_SECONDS,
     FRAME_LOG_MAX,
+    MIN_COMMAND_INTERVAL_SECONDS,
     OUTPUT_GROUP_MAX,
     POWER_WAKE_SECONDS,
     POWER_WAKE_TIMEOUT_SECONDS,
@@ -194,6 +195,7 @@ class EpisodeClient:
         *,
         send_terminator: bytes = SEND_TERMINATOR_LF,
         command_timeout: float = COMMAND_TIMEOUT_SECONDS,
+        min_command_interval: float = MIN_COMMAND_INTERVAL_SECONDS,
     ) -> None:
         self.host = host
         self.port = port
@@ -201,6 +203,7 @@ class EpisodeClient:
         self.password = password
         self.send_terminator = send_terminator
         self.command_timeout = command_timeout
+        self.min_command_interval = min_command_interval
         self.last_status: int | None = None
         self.last_type: str | None = None
         self.last_payloads: dict[str, Any] = {}
@@ -211,6 +214,7 @@ class EpisodeClient:
         self._pending_objects: list[dict[str, Any]] = []
         self._lock = asyncio.Lock()
         self._logged_in = False
+        self._next_send_at = 0.0
 
     @property
     def connected(self) -> bool:
@@ -222,6 +226,7 @@ class EpisodeClient:
         self._recv_buffer = ""
         self._pending_objects = []
         self._logged_in = False
+        self._next_send_at = 0.0
         try:
             await self.async_login()
         except Exception:
@@ -253,6 +258,7 @@ class EpisodeClient:
         self._logged_in = False
         self._recv_buffer = ""
         self._pending_objects = []
+        self._next_send_at = 0.0
         self.frame_log.clear()
         if writer is None:
             return
@@ -582,12 +588,14 @@ class EpisodeClient:
         try:
             await self._async_send(payload)
             response = await self._async_read_matching(expect_type)
+            self._schedule_next_send()
             self._record(response)
             status = _status_of(response)
             if status == STATUS_LOGIN_REQUIRED and allow_login_retry:
                 await self.async_login()
                 await self._async_send(payload)
                 response = await self._async_read_matching(expect_type)
+                self._schedule_next_send()
                 self._record(response)
                 status = _status_of(response)
             self._raise_for_status(status, response)
@@ -619,7 +627,19 @@ class EpisodeClient:
         self.last_status = _status_of(response)
         self.last_payloads[self.last_type] = response
 
+    def _schedule_next_send(self) -> None:
+        if self.min_command_interval > 0:
+            self._next_send_at = (
+                asyncio.get_running_loop().time() + self.min_command_interval
+            )
+
     async def _async_send(self, payload: dict[str, Any]) -> None:
+        if self._writer is None:
+            raise EpisodeError("Not connected")
+        if self.min_command_interval > 0:
+            delay = self._next_send_at - asyncio.get_running_loop().time()
+            if delay > 0:
+                await asyncio.sleep(delay)
         if self._writer is None:
             raise EpisodeError("Not connected")
         data = json.dumps(payload, separators=(",", ":")).encode("utf-8") + self.send_terminator
@@ -627,6 +647,7 @@ class EpisodeClient:
         self._log_frame("tx", data, payload)
         self._writer.write(data)
         await self._writer.drain()
+        self._schedule_next_send()
 
     def _log_frame(self, direction: str, data: bytes, payload: dict[str, Any] | None = None) -> None:
         if payload is not None and "password" in payload:

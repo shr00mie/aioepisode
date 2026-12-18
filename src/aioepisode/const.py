@@ -68,6 +68,9 @@ def topology_for_model(model: str) -> tuple[int, int]:
 SEND_TERMINATOR_LF: Final = b"\n"
 SEND_TERMINATOR_NUL: Final = b"\x00"
 COMMAND_TIMEOUT_SECONDS: Final = 12.0
+# Minimum quiet gap after a reply (or fire-and-forget send) before the next TX,
+# matching the Control4 driver's 50 ms queue pacing timer.
+MIN_COMMAND_INTERVAL_SECONDS: Final = 0.05
 POWER_WAKE_SECONDS: Final = 1.5
 POWER_WAKE_TIMEOUT_SECONDS: Final = 15.0
 FRAME_LOG_MAX: Final = 100
