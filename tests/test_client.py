@@ -20,7 +20,12 @@ from aioepisode import (
     parse_stereo_mono,
     topology_for_model,
 )
-from aioepisode.const import FRAME_LOG_MAX, SOURCE_DISCONNECTED, STATUS_LOGIN_REQUIRED
+from aioepisode.const import (
+    COMMAND_TIMEOUT_SECONDS,
+    FRAME_LOG_MAX,
+    SOURCE_DISCONNECTED,
+    STATUS_LOGIN_REQUIRED,
+)
 from fake_amp import FakeEpisodeAmp
 
 
@@ -399,3 +404,7 @@ def test_min_command_interval_paces_requests() -> None:
             await client.async_disconnect()
 
     run(_test())
+
+
+def test_command_timeout_default_is_8s() -> None:
+    assert COMMAND_TIMEOUT_SECONDS == 8.0

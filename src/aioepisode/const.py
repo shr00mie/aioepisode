@@ -67,7 +67,7 @@ def topology_for_model(model: str) -> tuple[int, int]:
 # Receive is bare JSON with no terminator; parser is brace-balanced.
 SEND_TERMINATOR_LF: Final = b"\n"
 SEND_TERMINATOR_NUL: Final = b"\x00"
-COMMAND_TIMEOUT_SECONDS: Final = 12.0
+COMMAND_TIMEOUT_SECONDS: Final = 8.0
 # Minimum quiet gap after a reply (or fire-and-forget send) before the next TX,
 # matching the Control4 driver's 50 ms queue pacing timer.
 MIN_COMMAND_INTERVAL_SECONDS: Final = 0.05
