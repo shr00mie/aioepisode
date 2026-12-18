@@ -408,3 +408,19 @@ def test_min_command_interval_paces_requests() -> None:
 
 def test_command_timeout_default_is_8s() -> None:
     assert COMMAND_TIMEOUT_SECONDS == 8.0
+
+
+def test_read_matching_strips_spaces_from_type() -> None:
+    async def _test() -> None:
+        client = EpisodeClient("127.0.0.1", 8080, "episode", "secret")
+        client._reader = asyncio.StreamReader()  # type: ignore[assignment]
+        client._pending_objects = [
+            {"type": " unsol_outputvol ", "status": 200},
+            {"type": " get_amp name ", "status": 200, "value": "Lab Amp"},
+        ]
+        reply = await client._async_read_matching("get_ampname")
+        assert reply["value"] == "Lab Amp"
+        client._record(reply)
+        assert client.last_type == "get_ampname"
+
+    run(_test())

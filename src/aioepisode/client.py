@@ -623,7 +623,7 @@ class EpisodeClient:
         )
 
     def _record(self, response: dict[str, Any]) -> None:
-        self.last_type = str(response.get(ATTR_TYPE, ""))
+        self.last_type = str(response.get(ATTR_TYPE, "")).replace(" ", "")
         self.last_status = _status_of(response)
         self.last_payloads[self.last_type] = response
 
@@ -682,7 +682,7 @@ class EpisodeClient:
         skipped = 0
         while skipped <= max_skips:
             obj = await self._async_read_object()
-            got = str(obj.get(ATTR_TYPE, ""))
+            got = str(obj.get(ATTR_TYPE, "")).replace(" ", "")
             if got == expect_type:
                 return obj
             skipped += 1
@@ -702,7 +702,7 @@ class EpisodeClient:
         while True:
             while self._pending_objects:
                 obj = self._pending_objects.pop(0)
-                msg_type = str(obj.get(ATTR_TYPE, ""))
+                msg_type = str(obj.get(ATTR_TYPE, "")).replace(" ", "")
                 if msg_type.startswith("unsol_"):
                     _LOGGER.debug("Ignoring unsolicited %s", msg_type)
                     continue
