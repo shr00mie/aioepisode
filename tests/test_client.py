@@ -424,3 +424,30 @@ def test_read_matching_strips_spaces_from_type() -> None:
         assert client.last_type == "get_ampname"
 
     run(_test())
+
+
+def test_cancelled_request_disconnects() -> None:
+    async def _test() -> None:
+        async with FakeEpisodeAmp() as amp:
+            client = EpisodeClient(
+                amp.host,
+                amp.port,
+                amp.username,
+                amp.password,
+                min_command_interval=0.0,
+            )
+            await client.async_connect()
+            assert client.connected
+            amp.drop_replies = True
+            task = asyncio.create_task(client.async_get_ampname())
+            await asyncio.sleep(0.05)
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+            assert client.connected is False
+            amp.drop_replies = False
+            assert await client.async_get_ampname() == "Lab Amp"
+            assert client.connected
+            await client.async_disconnect()
+
+    run(_test())

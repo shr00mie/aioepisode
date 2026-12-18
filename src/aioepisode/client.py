@@ -296,9 +296,10 @@ class EpisodeClient:
                     return await self._async_transact(payload, allow_login_retry=True)
                 await self._async_send(payload)
                 return None
-            except (TimeoutError, ConnectionError, OSError):
-                # Drop the half-dead socket so the next call reconnects cleanly
-                # instead of reading stale frames or leaking amp sessions.
+            except (TimeoutError, ConnectionError, OSError, asyncio.CancelledError):
+                # Drop the half-dead or interrupted socket so the next call
+                # reconnects cleanly instead of reading stale frames or leaking
+                # amp sessions.
                 await self.async_disconnect()
                 raise
 
@@ -600,7 +601,7 @@ class EpisodeClient:
                 status = _status_of(response)
             self._raise_for_status(status, response)
             return response
-        except (TimeoutError, ConnectionError, OSError):
+        except (TimeoutError, ConnectionError, OSError, asyncio.CancelledError):
             await self.async_disconnect()
             raise
 
