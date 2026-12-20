@@ -17,5 +17,5 @@ jobs:
           python-version: "3.13"
       - name: Install and test
         run: |
-          pip install pytest
+          pip install . pytest
           PYTHONPATH=src:tests pytest tests -q
