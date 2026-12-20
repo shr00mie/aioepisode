@@ -1,0 +1,7 @@
+include PROTOCOL.md
+include CONTRIBUTING.md
+include tests/conftest.py
+include tests/fake_amp.py
+recursive-include tests *.py
+global-exclude *.pyc
+global-exclude __pycache__
