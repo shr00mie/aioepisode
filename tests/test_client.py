@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 
 import pytest
 
@@ -23,6 +24,7 @@ from aioepisode import (
 from aioepisode.const import (
     COMMAND_TIMEOUT_SECONDS,
     FRAME_LOG_MAX,
+    HEARTBEAT_INTERVAL_SECONDS,
     SOURCE_DISCONNECTED,
     STATUS_LOGIN_REQUIRED,
 )
@@ -600,6 +602,135 @@ def test_cancelled_request_disconnects() -> None:
             amp.drop_replies = False
             assert await client.async_get_ampname() == "Lab Amp"
             assert client.connected
+            await client.async_disconnect()
+
+    run(_test())
+
+
+async def _close_server_connections(amp: FakeEpisodeAmp) -> None:
+    for connection in list(amp._connections):
+        await connection.close()
+    await asyncio.sleep(0.05)
+
+
+def test_heartbeat_interval_matches_web_ui() -> None:
+    assert HEARTBEAT_INTERVAL_SECONDS == 5.0
+    client = EpisodeClient("127.0.0.1", 80, "episode", "episode")
+    assert client.heartbeat_interval == 5.0
+
+
+def test_client_sends_application_heartbeat() -> None:
+    async def _test() -> None:
+        async with FakeEpisodeAmp() as amp:
+            client = EpisodeClient(
+                amp.host,
+                amp.port,
+                amp.username,
+                amp.password,
+                heartbeat_interval=0.05,
+            )
+            await client.async_connect()
+            try:
+                await asyncio.sleep(0.2)
+                heartbeats = [
+                    request
+                    for request in amp.requests
+                    if request.get("type") == "heartbeat_request"
+                ]
+                assert len(heartbeats) >= 2
+                assert client.connected
+                state = await client.async_poll()
+                assert state.name == "Lab Amp"
+            finally:
+                await client.async_disconnect()
+            assert all(request.get("type") != "logout" for request in amp.requests)
+
+    run(_test())
+
+
+def test_client_answers_heartbeat_sent_by_amplifier() -> None:
+    async def _test() -> None:
+        async with FakeEpisodeAmp() as amp:
+            client = EpisodeClient(
+                amp.host,
+                amp.port,
+                amp.username,
+                amp.password,
+                heartbeat_interval=0.05,
+            )
+            await client.async_connect()
+            try:
+                for connection in list(amp._connections):
+                    await connection.send(json.dumps({"type": "heartbeat_request"}))
+                await asyncio.sleep(0.2)
+                replies = [
+                    request
+                    for request in amp.requests
+                    if request.get("type") == "heartbeat_request"
+                    and request.get("status") == 200
+                ]
+                assert replies
+                assert client.connected
+            finally:
+                await client.async_disconnect()
+
+    run(_test())
+
+
+def test_poll_reconnects_once_after_closed_socket() -> None:
+    async def _test() -> None:
+        async with FakeEpisodeAmp() as amp:
+            client = await _client(amp)
+            try:
+                await _close_server_connections(amp)
+                logins_before = sum(
+                    request.get("type") == "login" for request in amp.requests
+                )
+                state = await client.async_poll()
+                assert state.name == "Lab Amp"
+                logins_after = sum(
+                    request.get("type") == "login" for request in amp.requests
+                )
+                assert logins_after == logins_before + 1
+                assert client.connected
+            finally:
+                await client.async_disconnect()
+
+    run(_test())
+
+
+def test_write_reconnects_when_socket_closed_before_send() -> None:
+    async def _test() -> None:
+        async with FakeEpisodeAmp() as amp:
+            client = await _client(amp)
+            try:
+                await _close_server_connections(amp)
+                await client.async_set_output_volume(0, 35)
+                assert amp.output_vol[0] == "35"
+                writes = [
+                    request
+                    for request in amp.requests
+                    if request.get("type") == "configure"
+                    and request.get("direction") == "put"
+                ]
+                assert len(writes) == 1
+            finally:
+                await client.async_disconnect()
+
+    run(_test())
+
+
+def test_poll_fails_when_amplifier_stays_unreachable() -> None:
+    async def _test() -> None:
+        amp = FakeEpisodeAmp()
+        await amp.start()
+        client = await _client(amp)
+        try:
+            await amp.stop()
+            await asyncio.sleep(0.05)
+            with pytest.raises(ConnectionError):
+                await client.async_poll()
+        finally:
             await client.async_disconnect()
 
     run(_test())

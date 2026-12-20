@@ -67,6 +67,9 @@ def topology_for_model(model: str) -> tuple[int, int]:
     return zones, inputs
 
 COMMAND_TIMEOUT_SECONDS: Final = 8.0
+# The amplifier web UI sends this application heartbeat every 5 seconds.
+HEARTBEAT_INTERVAL_SECONDS: Final = 5.0
+TYPE_HEARTBEAT: Final = "heartbeat_request"
 # Minimum quiet gap after a reply (or fire-and-forget send) before the next TX,
 # matching the Control4 driver's 50 ms queue pacing timer.
 MIN_COMMAND_INTERVAL_SECONDS: Final = 0.05

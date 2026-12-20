@@ -32,6 +32,7 @@ from .const import (
     COMMAND_TIMEOUT_SECONDS,
     DEFAULT_PORT,
     FRAME_LOG_MAX,
+    HEARTBEAT_INTERVAL_SECONDS,
     KNOWN_MODELS,
     MIN_COMMAND_INTERVAL_SECONDS,
     OUTPUT_GROUP_MAX,
@@ -48,6 +49,7 @@ from .const import (
     STATUS_STANDBY,
     TYPE_DEVICE_REBOOT,
     TYPE_GET_AMPNAME,
+    TYPE_HEARTBEAT,
     TYPE_GET_AUTOMODE,
     TYPE_GET_BRIDGEMODE,
     TYPE_GET_DELAYMS,
@@ -286,6 +288,10 @@ def _redact_payload(payload: Any) -> Any:
     return payload
 
 
+class UnsentConnectionError(ConnectionError):
+    """The websocket was already closed, so the request was not sent."""
+
+
 class EpisodeClient:
     """Persistent WebSocket client with a one-in-flight command queue."""
 
@@ -298,6 +304,7 @@ class EpisodeClient:
         *,
         command_timeout: float = COMMAND_TIMEOUT_SECONDS,
         min_command_interval: float = MIN_COMMAND_INTERVAL_SECONDS,
+        heartbeat_interval: float = HEARTBEAT_INTERVAL_SECONDS,
     ) -> None:
         """Initialize the client.
 
@@ -313,6 +320,7 @@ class EpisodeClient:
         self.password = password
         self.command_timeout = command_timeout
         self.min_command_interval = min_command_interval
+        self.heartbeat_interval = heartbeat_interval
         self.last_status: int | None = None
         self.last_type: str | None = None
         self.last_payloads: dict[str, Any] = {}
@@ -324,6 +332,8 @@ class EpisodeClient:
         self._power_status: int | None = None
         self._eq_presets: dict[int, dict[str, Any]] = {}
         self._preset_names: list[str] = []
+        self._heartbeat_task: asyncio.Task[None] | None = None
+        self._request_sent = False
 
     @property
     def websocket_port(self) -> int:
@@ -348,14 +358,18 @@ class EpisodeClient:
         except Exception:
             await self.async_disconnect()
             raise
+        self._start_heartbeat()
 
     async def _async_open(self) -> None:
         try:
+            # Protocol-level pings make this amplifier close the connection
+            # about 20 seconds after it opens. Keepalive uses the web UI's
+            # application heartbeat instead.
             self._ws = await asyncio.wait_for(
                 connect(
                     self.websocket_url,
                     open_timeout=self.command_timeout,
-                    ping_interval=20,
+                    ping_interval=None,
                     max_size=2**20,
                 ),
                 timeout=self.command_timeout,
@@ -369,6 +383,7 @@ class EpisodeClient:
 
     async def async_disconnect(self) -> None:
         """Close the socket. Logout is never sent because login is shared."""
+        await self._stop_heartbeat()
         ws = self._ws
         self._ws = None
         self._next_send_at = 0.0
@@ -412,30 +427,44 @@ class EpisodeClient:
     ) -> dict[str, Any] | None:
         """Dispatch a command name to the matching websocket request."""
         async with self._lock:
-            try:
-                await self._async_ensure_connected()
-                if msg_type.startswith("get_"):
-                    return await self._async_read_named_value(msg_type)
-                if msg_type == TYPE_SET_POWERSTATUS:
-                    on = str(value) == "1"
-                    await self._async_set_power(on)
-                    return {"type": msg_type, "status": STATUS_OK}
-                if msg_type == TYPE_DEVICE_REBOOT:
-                    await self._async_send({"type": TYPE_DEVICE_REBOOT})
-                    return None if not expect_reply else {"type": msg_type}
-                if msg_type in _CONFIGURE_SET_KEYS or msg_type in _EQ_SET_KEYS:
-                    await self._async_apply_indexed_set(msg_type, value)
-                    return {"type": msg_type, "status": STATUS_OK}
-                if msg_type == TYPE_SET_OUTPUTVOLSIGN:
-                    await self._async_volume_sign(value)
-                    return {"type": msg_type, "status": STATUS_OK}
-                raise EpisodeCommandError(f"Unsupported command {msg_type}")
-            except (TimeoutError, ConnectionError, OSError, asyncio.CancelledError):
-                await self.async_disconnect()
-                raise
-            except ConnectionClosed as err:
-                await self.async_disconnect()
-                raise ConnectionError("Amplifier closed the websocket") from err
+            for attempt in range(2):
+                self._request_sent = False
+                try:
+                    await self._async_ensure_connected()
+                    self._request_sent = False
+                    if msg_type.startswith("get_"):
+                        return await self._async_read_named_value(msg_type)
+                    if msg_type == TYPE_SET_POWERSTATUS:
+                        on = str(value) == "1"
+                        await self._async_set_power(on)
+                        return {"type": msg_type, "status": STATUS_OK}
+                    if msg_type == TYPE_DEVICE_REBOOT:
+                        await self._async_send({"type": TYPE_DEVICE_REBOOT})
+                        return None if not expect_reply else {"type": msg_type}
+                    if msg_type in _CONFIGURE_SET_KEYS or msg_type in _EQ_SET_KEYS:
+                        await self._async_apply_indexed_set(msg_type, value)
+                        return {"type": msg_type, "status": STATUS_OK}
+                    if msg_type == TYPE_SET_OUTPUTVOLSIGN:
+                        await self._async_volume_sign(value)
+                        return {"type": msg_type, "status": STATUS_OK}
+                    raise EpisodeCommandError(f"Unsupported command {msg_type}")
+                except asyncio.CancelledError:
+                    await self.async_disconnect()
+                    raise
+                except (TimeoutError, ConnectionError, OSError, ConnectionClosed) as err:
+                    await self.async_disconnect()
+                    # Reads can be repeated. A write is repeated only when the
+                    # connection was already closed and nothing was sent.
+                    retry = msg_type.startswith("get_") or (
+                        isinstance(err, UnsentConnectionError) and not self._request_sent
+                    )
+                    if attempt == 0 and retry and not isinstance(err, TimeoutError):
+                        _LOGGER.debug("Reconnecting after closed websocket: %s", err)
+                        continue
+                    if isinstance(err, ConnectionClosed):
+                        raise ConnectionError("Amplifier closed the websocket") from err
+                    raise
+            return None
 
     async def async_get(self, msg_type: str) -> dict[str, Any]:
         """Read a named value from the websocket configure snapshot."""
@@ -473,15 +502,27 @@ class EpisodeClient:
     async def async_set_powerstatus(self, on: bool) -> None:
         """Turn the amplifier on or put it in standby."""
         async with self._lock:
-            try:
-                await self._async_ensure_connected()
-                await self._async_set_power(on)
-            except (TimeoutError, ConnectionError, OSError, asyncio.CancelledError):
-                await self.async_disconnect()
-                raise
-            except ConnectionClosed as err:
-                await self.async_disconnect()
-                raise ConnectionError("Amplifier closed the websocket") from err
+            for attempt in range(2):
+                self._request_sent = False
+                try:
+                    await self._async_ensure_connected()
+                    self._request_sent = False
+                    await self._async_set_power(on)
+                    return
+                except asyncio.CancelledError:
+                    await self.async_disconnect()
+                    raise
+                except (TimeoutError, ConnectionError, OSError, ConnectionClosed) as err:
+                    await self.async_disconnect()
+                    if (
+                        attempt == 0
+                        and isinstance(err, UnsentConnectionError)
+                        and not self._request_sent
+                    ):
+                        continue
+                    if isinstance(err, ConnectionClosed):
+                        raise ConnectionError("Amplifier closed the websocket") from err
+                    raise
 
     async def async_set_output_volume(self, index: int, volume: int) -> None:
         """Set the absolute volume of one output."""
@@ -524,24 +565,31 @@ class EpisodeClient:
     ) -> AmpState:
         """Read one configure snapshot into an AmpState."""
         async with self._lock:
-            try:
-                await self._async_ensure_connected()
-                snapshot = await self._async_get_configure()
-                state = self._state_from_configure(
-                    snapshot,
-                    zone_count=zone_count,
-                    input_count=input_count,
-                    model=model,
-                )
-                if include_dsp:
-                    await self._async_apply_dsp(state)
-                return state
-            except (TimeoutError, ConnectionError, OSError, asyncio.CancelledError):
-                await self.async_disconnect()
-                raise
-            except ConnectionClosed as err:
-                await self.async_disconnect()
-                raise ConnectionError("Amplifier closed the websocket") from err
+            for attempt in range(2):
+                try:
+                    await self._async_ensure_connected()
+                    snapshot = await self._async_get_configure()
+                    state = self._state_from_configure(
+                        snapshot,
+                        zone_count=zone_count,
+                        input_count=input_count,
+                        model=model,
+                    )
+                    if include_dsp:
+                        await self._async_apply_dsp(state)
+                    return state
+                except asyncio.CancelledError:
+                    await self.async_disconnect()
+                    raise
+                except (TimeoutError, ConnectionError, OSError, ConnectionClosed) as err:
+                    await self.async_disconnect()
+                    if attempt == 0 and not isinstance(err, TimeoutError):
+                        _LOGGER.debug("Retrying amplifier read after connection failure: %s", err)
+                        continue
+                    if isinstance(err, ConnectionClosed):
+                        raise ConnectionError("Amplifier closed the websocket") from err
+                    raise
+        raise ConnectionError("Amplifier read failed")
 
     async def async_discover_identity(self) -> AmpIdentity:
         """Read amp name, model, and topology from one configure snapshot."""
@@ -565,9 +613,98 @@ class EpisodeClient:
         await self.async_set_indexed(TYPE_SET_INPUTVOL, index, str(value))
 
     async def _async_ensure_connected(self) -> None:
-        if self._ws is None:
+        if self._ws is None or self._socket_closed():
+            if self._ws is not None:
+                await self.async_disconnect()
             await self._async_open()
-            await self.async_login()
+            try:
+                await self.async_login()
+            except Exception:
+                await self.async_disconnect()
+                raise
+            self._start_heartbeat()
+
+    def _socket_closed(self) -> bool:
+        ws = self._ws
+        if ws is None:
+            return True
+        state = getattr(ws, "state", None)
+        return state is not None and getattr(state, "name", "") in {"CLOSING", "CLOSED"}
+
+    def _start_heartbeat(self) -> None:
+        if self.heartbeat_interval <= 0 or self._ws is None:
+            return
+        if self._heartbeat_task is not None and not self._heartbeat_task.done():
+            return
+        self._heartbeat_task = asyncio.create_task(
+            self._async_heartbeat_loop(),
+            name="aioepisode-heartbeat",
+        )
+
+    async def _stop_heartbeat(self) -> None:
+        task = self._heartbeat_task
+        self._heartbeat_task = None
+        if task is None or task is asyncio.current_task():
+            return
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+
+    async def _async_heartbeat_loop(self) -> None:
+        """Send the web UI heartbeat and read messages that arrive between requests."""
+        while self._ws is not None:
+            await asyncio.sleep(self.heartbeat_interval)
+            if self._ws is None:
+                return
+            async with self._lock:
+                if self._ws is None:
+                    return
+                try:
+                    await self._async_drain_incoming()
+                    await self._async_exchange(
+                        {ATTR_TYPE: TYPE_HEARTBEAT},
+                        expect_type=TYPE_HEARTBEAT,
+                        allow_missing=True,
+                    )
+                except asyncio.CancelledError:
+                    raise
+                except (TimeoutError, ConnectionError, OSError, ConnectionClosed, EpisodeError) as err:
+                    _LOGGER.debug("Episode heartbeat failed: %s", err)
+                    ws = self._ws
+                    self._ws = None
+                    if ws is not None:
+                        try:
+                            await ws.close()
+                        except (OSError, WebSocketException):
+                            pass
+                    return
+
+    async def _async_drain_incoming(self) -> None:
+        """Read queued messages and answer a heartbeat sent by the amplifier."""
+        ws = self._ws
+        if ws is None:
+            return
+        while True:
+            try:
+                raw = await asyncio.wait_for(ws.recv(), timeout=0.01)
+            except TimeoutError:
+                return
+            except ConnectionClosed as err:
+                raise ConnectionError("Amplifier closed the websocket") from err
+            text = raw.decode("utf-8", errors="replace") if isinstance(raw, bytes) else raw
+            self._log_frame("rx", text, None)
+            try:
+                message = json.loads(text)
+            except json.JSONDecodeError:
+                continue
+            if (
+                isinstance(message, dict)
+                and str(message.get(ATTR_TYPE, "")).replace(" ", "") == TYPE_HEARTBEAT
+                and ATTR_STATUS not in message
+            ):
+                await self._async_send({ATTR_TYPE: TYPE_HEARTBEAT, ATTR_STATUS: STATUS_OK})
 
     def _section(self, name: str) -> dict[str, Any]:
         if not isinstance(self._configure, dict):
@@ -1038,7 +1175,11 @@ class EpisodeClient:
                 self._record({"type": expect_type})
                 return {}
             got = str(response.get(ATTR_TYPE, "")).replace(" ", "")
-            if got == "heartbeat_request" and expect_type != "heartbeat_request":
+            if got == TYPE_HEARTBEAT and expect_type != TYPE_HEARTBEAT:
+                if ATTR_STATUS not in response:
+                    await self._async_send(
+                        {ATTR_TYPE: TYPE_HEARTBEAT, ATTR_STATUS: STATUS_OK}
+                    )
                 continue
             if got != expect_type:
                 skipped += 1
@@ -1069,21 +1210,23 @@ class EpisodeClient:
             )
 
     async def _async_send(self, payload: dict[str, Any]) -> None:
-        if self._ws is None:
-            raise ConnectionError("Not connected")
+        if self._ws is None or self._socket_closed():
+            raise UnsentConnectionError("Amplifier closed the websocket")
         if self.min_command_interval > 0:
             delay = self._next_send_at - asyncio.get_running_loop().time()
             if delay > 0:
                 await asyncio.sleep(delay)
-        if self._ws is None:
-            raise ConnectionError("Not connected")
+        if self._ws is None or self._socket_closed():
+            raise UnsentConnectionError("Amplifier closed the websocket")
         data = json.dumps(payload, separators=(",", ":"))
         _LOGGER.debug("Episode TX %s", payload.get(ATTR_TYPE))
         self._log_frame("tx", data, payload)
         try:
             await self._ws.send(data)
         except ConnectionClosed as err:
+            # The frame may have reached the amplifier before the close.
             raise ConnectionError("Amplifier closed the websocket") from err
+        self._request_sent = True
         self._schedule_next_send()
 
     def _log_frame(self, direction: str, text: str, payload: dict[str, Any] | None) -> None:
