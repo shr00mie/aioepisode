@@ -16,7 +16,10 @@ class EpisodeDefaultPasswordError(EpisodeError):
 
 
 class EpisodeVoltageTriggerError(EpisodeError):
-    """Amp is in Voltage Trigger mode (status 701) and will not accept audio API control."""
+    """Exception name kept for callers that still import it.
+
+    The websocket client treats status 701 as standby and does not raise this.
+    """
 
 
 class EpisodeCommandError(EpisodeError):

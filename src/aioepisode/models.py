@@ -1,4 +1,4 @@
-"""Dataclasses for Episode GET payloads captured from a live EA-RSP-8D-100."""
+"""State models built from the amplifier's websocket configure snapshot."""
 
 from __future__ import annotations
 
@@ -9,6 +9,9 @@ from .const import AUTO_MODE_POWER_BUTTON, MODEL_GENERIC
 
 @dataclass
 class InputState:
+    """Name and input level trim for one amplifier input."""
+
+
     index: int
     name: str
     trim: int = 0
@@ -16,6 +19,9 @@ class InputState:
 
 @dataclass
 class ZoneState:
+    """Settings and DSP values for one stereo output zone."""
+
+
     index: int
     name: str
     volume: int = 20
@@ -48,6 +54,7 @@ class ZoneState:
 
     @property
     def is_connected(self) -> bool:
+        """Return whether this zone has a primary input selected."""
         return self.source >= 0
 
 
@@ -63,6 +70,9 @@ class AmpIdentity:
 
 @dataclass
 class AmpState:
+    """Amplifier state read from one websocket configure snapshot."""
+
+
     name: str = "Episode Amp"
     model: str = MODEL_GENERIC
     power_on: bool = True

@@ -1,8 +1,11 @@
 """Protocol constants for the Episode EA-RSP websocket JSON API.
 
-Frozen against a live EA-RSP-8D-100 (2026-08-15): JSON+LF send,
-brace-balanced receive of bare JSON (no NUL/LF terminator), zone/input indexes
-0–3, volume 0–100 percent, GET `value` omitted, SET acks echo `set_*`.
+The client talks to ``ws://<host>/ws``. Command names that begin with
+``get_`` or ``set_`` identify fields for the public methods. The client
+maps them to websocket ``configure`` and ``eq_settings`` messages and
+does not send those command names to the amplifier.
+
+Zone and input indexes start at 0. Volume is a percentage from 0 to 100.
 """
 
 from typing import Final
@@ -63,10 +66,6 @@ def topology_for_model(model: str) -> tuple[int, int]:
     inputs = INPUT_COUNT_BY_MODEL.get(model, INPUT_COUNT)
     return zones, inputs
 
-# Frozen: amp accepts LF, NUL, or bare JSON on send; we send LF (Crestron).
-# Receive is bare JSON with no terminator; parser is brace-balanced.
-SEND_TERMINATOR_LF: Final = b"\n"
-SEND_TERMINATOR_NUL: Final = b"\x00"
 COMMAND_TIMEOUT_SECONDS: Final = 8.0
 # Minimum quiet gap after a reply (or fire-and-forget send) before the next TX,
 # matching the Control4 driver's 50 ms queue pacing timer.
@@ -167,7 +166,7 @@ STATUS_LOCKED: Final = 406
 STATUS_STANDBY: Final = 700
 STATUS_VOLTAGE_TRIGGER: Final = 701
 
-# Web UI Power Mode (deviceinfo.automode_item / autoonmethod); TCP get/set_automode.
+# Web UI Power Mode from deviceinfo.autoonmethod.
 AUTO_MODE_POWER_BUTTON: Final = 0
 AUTO_MODE_VOLTAGE_TRIGGER: Final = 1
 AUTO_MODE_AUDIO_SENSE: Final = 2

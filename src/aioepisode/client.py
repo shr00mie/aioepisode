@@ -37,7 +37,6 @@ from .const import (
     OUTPUT_GROUP_MAX,
     POWER_WAKE_SECONDS,
     POWER_WAKE_TIMEOUT_SECONDS,
-    SEND_TERMINATOR_LF,
     SOURCE_DISCONNECTED,
     STATUS_AUTH,
     STATUS_DEFAULT_PASSWORD,
@@ -131,7 +130,7 @@ STATUS_AUDIO_SENSE_STANDBY = 702
 STANDBY_STATUSES = frozenset({STATUS_STANDBY, 701, STATUS_AUDIO_SENSE_STANDBY})
 RELOGIN_STATUSES = frozenset({STATUS_LOGIN_REQUIRED, STATUS_SIGNED_OUT, 408})
 
-# TCP-style SET command -> configure key used by the web UI.
+# Command name used by the public setter methods -> websocket configure key.
 _CONFIGURE_SET_KEYS: dict[str, str] = {
     TYPE_SET_OUTPUTVOL: "output_volume",
     TYPE_SET_MUTEOUTPUT: "output_mute",
@@ -148,7 +147,8 @@ _CONFIGURE_SET_KEYS: dict[str, str] = {
     TYPE_SET_GAINOFFSET: "gain_offset",
 }
 
-# TCP-style SET command -> eq_settings key. The index of these writes is the
+# Command name used by the public setter methods -> websocket eq_settings key.
+# The index of these writes is the
 # DSP preset, and each zone uses the preset selected in dsp_preset.
 _EQ_SET_KEYS: dict[str, str] = {
     TYPE_SET_LOWTILTENABLE: "low_tilt_enable",
@@ -196,71 +196,11 @@ _GET_TO_SETTING: dict[str, str] = {
 }
 
 
-def extract_json_objects(buffer: str) -> tuple[list[dict[str, Any]], str]:
-    """Split a buffer into complete JSON objects via brace matching."""
-    objects: list[dict[str, Any]] = []
-    depth = 0
-    start: int | None = None
-    in_string = False
-    escape = False
-    i = 0
-    while i < len(buffer):
-        ch = buffer[i]
-        if start is None:
-            if ch == "{":
-                start = i
-                depth = 1
-                in_string = False
-                escape = False
-            i += 1
-            continue
-        if in_string:
-            if escape:
-                escape = False
-            elif ch == "\\":
-                escape = True
-            elif ch == '"':
-                in_string = False
-            i += 1
-            continue
-        if ch == '"':
-            in_string = True
-        elif ch == "{":
-            depth += 1
-        elif ch == "}":
-            depth -= 1
-            if depth == 0 and start is not None:
-                raw = buffer[start : i + 1]
-                objects.append(json.loads(raw))
-                buffer = buffer[i + 1 :]
-                i = 0
-                start = None
-                continue
-        i += 1
-    return objects, buffer
-
-
-def parse_indexed_map(value: Any, *, name_key: str = "value") -> dict[int, str]:
-    """Parse driver-style `[{index, value|name}, ...]` arrays or plain arrays."""
-    result: dict[int, str] = {}
-    if not isinstance(value, list):
-        return result
-    for position, item in enumerate(value):
-        if isinstance(item, dict):
-            if "index" not in item:
-                continue
-            raw = item.get(name_key, item.get("value", ""))
-            result[int(item["index"])] = "" if raw is None else str(raw)
-        else:
-            result[position] = "" if item is None else str(item)
-    return result
-
-
 def parse_bool01(raw: str | None) -> bool:
     """Interpret enabled values as true.
 
     The websocket mute array uses ``on`` for muted and ``off`` or ``1`` for
-    unmuted. TCP values use ``1`` for enabled.
+    unmuted. Numeric ``1`` is also treated as enabled.
     """
     if raw is None:
         return False
@@ -284,12 +224,14 @@ def parse_stereo_mono(raw: str | None) -> str:
 
 
 def volume_to_ha(raw: int | str) -> float:
+    """Convert an amplifier volume from 0–100 to a Home Assistant level from 0–1."""
     value = int(raw)
     value = max(VOLUME_MIN, min(VOLUME_MAX, value))
     return value / float(VOLUME_MAX)
 
 
 def volume_from_ha(level: float) -> int:
+    """Convert a Home Assistant volume level from 0–1 to an amplifier volume from 0–100."""
     return max(VOLUME_MIN, min(VOLUME_MAX, int(round(level * VOLUME_MAX))))
 
 
@@ -354,18 +296,21 @@ class EpisodeClient:
         username: str,
         password: str,
         *,
-        send_terminator: bytes = SEND_TERMINATOR_LF,
         command_timeout: float = COMMAND_TIMEOUT_SECONDS,
         min_command_interval: float = MIN_COMMAND_INTERVAL_SECONDS,
     ) -> None:
+        """Initialize the client.
+
+        ``port`` is the stored configuration port. A value of 8080 connects to
+        the web interface websocket on port 80.
+        """
         self.host = host
-        # Existing config entries store the TCP API port (8080). The web UI
-        # websocket is served by nginx on port 80. Any other port is used as
-        # given, which lets tests and direct port 3000 connections work.
+        # Existing config entries store port 8080. The web UI websocket is
+        # served by nginx on port 80. Any other port is used as given, which
+        # lets tests and direct port 3000 connections work.
         self.port = port
         self.username = username
         self.password = password
-        self.send_terminator = send_terminator
         self.command_timeout = command_timeout
         self.min_command_interval = min_command_interval
         self.last_status: int | None = None
@@ -374,7 +319,6 @@ class EpisodeClient:
         self.frame_log: deque[dict[str, str]] = deque(maxlen=FRAME_LOG_MAX)
         self._ws: ClientConnection | None = None
         self._lock = asyncio.Lock()
-        self._logged_in = False
         self._next_send_at = 0.0
         self._configure: dict[str, Any] | None = None
         self._power_status: int | None = None
@@ -383,17 +327,21 @@ class EpisodeClient:
 
     @property
     def websocket_port(self) -> int:
+        """Return the port used for the websocket connection."""
         return WEBSOCKET_PORT if self.port == DEFAULT_PORT else self.port
 
     @property
     def websocket_url(self) -> str:
+        """Return the websocket URL, including the mapped port."""
         return f"ws://{self.host}:{self.websocket_port}{WEBSOCKET_PATH}"
 
     @property
     def connected(self) -> bool:
+        """Return whether the websocket is open."""
         return self._ws is not None
 
     async def async_connect(self) -> None:
+        """Open the websocket and log in."""
         await self._async_open()
         try:
             await self.async_login()
@@ -417,14 +365,12 @@ class EpisodeClient:
             raise ConnectionError(
                 f"Unable to open websocket {self.websocket_url}: {err}"
             ) from err
-        self._logged_in = False
         self._next_send_at = 0.0
 
     async def async_disconnect(self) -> None:
         """Close the socket. Logout is never sent because login is shared."""
         ws = self._ws
         self._ws = None
-        self._logged_in = False
         self._next_send_at = 0.0
         self.frame_log.clear()
         if ws is None:
@@ -435,6 +381,11 @@ class EpisodeClient:
             pass
 
     async def async_login(self) -> dict[str, Any]:
+        """Log in with the configured credentials.
+
+        Status 403 means the default password must be changed in the web UI.
+        Status 300 means this login repeated an existing login and is accepted.
+        """
         payload = {
             ATTR_TYPE: TYPE_LOGIN,
             "username": self.username,
@@ -450,7 +401,6 @@ class EpisodeClient:
             status is not None and status not in (STATUS_OK, STATUS_REPEAT)
         ):
             raise EpisodeAuthError(f"Authentication failed ({status})")
-        self._logged_in = True
         return response
 
     async def async_request(
@@ -460,12 +410,12 @@ class EpisodeClient:
         value: Any = _OMIT,
         expect_reply: bool = True,
     ) -> dict[str, Any] | None:
-        """Compatibility entry point for TCP-style command names."""
+        """Dispatch a command name to the matching websocket request."""
         async with self._lock:
             try:
                 await self._async_ensure_connected()
                 if msg_type.startswith("get_"):
-                    return await self._async_compat_get(msg_type)
+                    return await self._async_read_named_value(msg_type)
                 if msg_type == TYPE_SET_POWERSTATUS:
                     on = str(value) == "1"
                     await self._async_set_power(on)
@@ -488,12 +438,14 @@ class EpisodeClient:
                 raise ConnectionError("Amplifier closed the websocket") from err
 
     async def async_get(self, msg_type: str) -> dict[str, Any]:
+        """Read a named value from the websocket configure snapshot."""
         response = await self.async_request(msg_type)
         if response is None:
             raise EpisodeCommandError(f"No response for {msg_type}")
         return response
 
     async def async_set_indexed(self, msg_type: str, index: int, value: str) -> dict[str, Any]:
+        """Write one indexed value through the websocket API."""
         response = await self.async_request(
             msg_type,
             value=[{"index": index, "value": str(value)}],
@@ -503,11 +455,13 @@ class EpisodeClient:
         return response
 
     async def async_get_ampname(self) -> str:
+        """Return the amplifier name."""
         response = await self.async_get(TYPE_GET_AMPNAME)
         value = response.get(ATTR_VALUE, "")
         return value if isinstance(value, str) else str(value)
 
     async def async_get_powerstatus(self) -> bool:
+        """Return whether the amplifier is powered on."""
         response = await self.async_get(TYPE_GET_POWERSTATUS)
         return str(response.get(ATTR_VALUE, "0")) == "1"
 
@@ -517,6 +471,7 @@ class EpisodeClient:
         return _as_int(response.get(ATTR_VALUE), AUTO_MODE_POWER_BUTTON)
 
     async def async_set_powerstatus(self, on: bool) -> None:
+        """Turn the amplifier on or put it in standby."""
         async with self._lock:
             try:
                 await self._async_ensure_connected()
@@ -529,27 +484,34 @@ class EpisodeClient:
                 raise ConnectionError("Amplifier closed the websocket") from err
 
     async def async_set_output_volume(self, index: int, volume: int) -> None:
+        """Set the absolute volume of one output."""
         await self.async_set_indexed(TYPE_SET_OUTPUTVOL, index, str(volume))
 
     async def async_volume_step(self, index: int, up: bool) -> None:
+        """Change one output volume by one step from its current value."""
         await self.async_request(
             TYPE_SET_OUTPUTVOLSIGN,
             value=[{"index": index, "value": VOL_UP if up else VOL_DOWN}],
         )
 
     async def async_set_mute(self, index: int, muted: bool) -> None:
+        """Mute or unmute one output."""
         await self.async_set_indexed(TYPE_SET_MUTEOUTPUT, index, "1" if muted else "0")
 
     async def async_set_source(self, index: int, source: int) -> None:
+        """Select the primary input for one output."""
         await self.async_set_indexed(TYPE_SET_OUTPUTSOURCE1, index, str(source))
 
     async def async_disconnect_source(self, index: int) -> None:
+        """Disconnect the primary input of one output."""
         await self.async_set_source(index, SOURCE_DISCONNECTED)
 
     async def async_set_output_group(self, index: int, group: int) -> None:
+        """Assign one output to an output group."""
         await self.async_set_indexed(TYPE_SET_OUTPUTGROUP, index, str(group))
 
     async def async_reboot(self) -> None:
+        """Ask the amplifier to reboot."""
         await self.async_request(TYPE_DEVICE_REBOOT, expect_reply=False)
 
     async def async_poll(
@@ -595,9 +557,11 @@ class EpisodeClient:
         )
 
     async def async_set_dsp_field(self, msg_type: str, index: int, value: str) -> None:
+        """Set a zone or DSP field through the websocket API."""
         await self.async_set_indexed(msg_type, index, value)
 
     async def async_set_input_trim(self, index: int, value: int) -> None:
+        """Set the input level trim for one input."""
         await self.async_set_indexed(TYPE_SET_INPUTVOL, index, str(value))
 
     async def _async_ensure_connected(self) -> None:
@@ -774,7 +738,7 @@ class EpisodeClient:
             return "mono" if parse_stereo_mono(raw) == "1" else "stereo"
         return raw
 
-    async def _async_compat_get(self, msg_type: str) -> dict[str, Any]:
+    async def _async_read_named_value(self, msg_type: str) -> dict[str, Any]:
         snapshot = await self._async_get_configure()
         status = _status_of(snapshot)
         deviceinfo = self._section("deviceinfo")
@@ -800,7 +764,7 @@ class EpisodeClient:
         elif msg_type in _GET_TO_SETTING:
             values = settings.get(_GET_TO_SETTING[msg_type], [])
             value = [
-                {"index": i, "value": self._compat_value(msg_type, item)}
+                {"index": i, "value": self._named_value(msg_type, item)}
                 for i, item in enumerate(values if isinstance(values, list) else [])
             ]
         else:
@@ -837,7 +801,7 @@ class EpisodeClient:
         }
 
     @staticmethod
-    def _compat_value(msg_type: str, item: Any) -> str:
+    def _named_value(msg_type: str, item: Any) -> str:
         if msg_type == TYPE_GET_MUTEOUTPUT:
             return "1" if parse_ws_switch(item) else "0"
         if msg_type == TYPE_GET_BRIDGEMODE:
