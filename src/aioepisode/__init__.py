@@ -1,4 +1,4 @@
-"""Async TCP JSON client for Episode EA-RSP amplifiers."""
+"""Async WebSocket JSON client for Episode EA-RSP amplifiers."""
 
 from .client import (
     EpisodeClient,

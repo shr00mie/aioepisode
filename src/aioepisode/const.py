@@ -1,4 +1,4 @@
-"""Protocol constants for the Episode EA-RSP TCP JSON API.
+"""Protocol constants for the Episode EA-RSP websocket JSON API.
 
 Frozen against a live EA-RSP-8D-100 (2026-08-15): JSON+LF send,
 brace-balanced receive of bare JSON (no NUL/LF terminator), zone/input indexes

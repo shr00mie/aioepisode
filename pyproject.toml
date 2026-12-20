@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "aioepisode"
 version = "0.1.4"
-description = "Async TCP JSON client for Episode EA-RSP multi-zone amplifiers"
+description = "Async WebSocket JSON client for Episode EA-RSP multi-zone amplifiers"
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.13"
@@ -17,7 +17,9 @@ classifiers = [
     "Programming Language :: Python :: 3.13",
     "Topic :: Home Automation",
 ]
-dependencies = []
+dependencies = [
+    "websockets>=15",
+]
 
 [project.urls]
 Homepage = "https://github.com/shr00mie/aioepisode"

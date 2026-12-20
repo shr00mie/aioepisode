@@ -1,4 +1,4 @@
-"""Errors raised by the Episode EA-RSP TCP client."""
+"""Errors raised by the Episode EA-RSP websocket client."""
 
 from __future__ import annotations
 

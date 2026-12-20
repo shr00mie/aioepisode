@@ -1,15 +1,15 @@
-"""TCP client against the fake amp."""
+"""WebSocket client against the fake amp."""
 
 from __future__ import annotations
 
 import asyncio
-import socket
 
 import pytest
 
 from aioepisode import (
     EpisodeAuthError,
     EpisodeClient,
+    EpisodeCommandError,
     EpisodeDefaultPasswordError,
     MODEL_8D,
     MODEL_16D,
@@ -324,36 +324,117 @@ def test_skips_mismatched_reply_before_turnonvol() -> None:
     run(_test())
 
 
-def test_turnon_distinct_when_amp_mirrors_maxvol_on_get() -> None:
-    """SET turn-on must stick even if subsequent GET mirrors maxvol."""
-
+def test_turnon_volume_is_read_from_websocket_snapshot() -> None:
     async def _test() -> None:
         async with FakeEpisodeAmp() as amp:
             client = await _client(amp)
             try:
                 await client.async_set_dsp_field("set_maxvol", 0, "80")
                 await client.async_set_dsp_field("set_turnonvol", 0, "30")
-                amp.turnon_mirrors_maxvol = True
                 state = await client.async_poll(include_dsp=False)
-                # Client reports what the amp GET says; coordinator reconciles.
                 assert state.zones[0].max_vol == 80
-                assert state.zones[0].turn_on_vol == 80
+                assert state.zones[0].turn_on_vol == 30
+                puts = [
+                    request
+                    for request in amp.requests
+                    if request.get("direction") == "put"
+                ]
+                assert puts
+                assert all("changed_item" in request for request in puts)
+                assert all("changed-item" not in request for request in puts)
             finally:
                 await client.async_disconnect()
 
     run(_test())
 
 
-def test_tcp_keepalive_enabled() -> None:
+def test_voltage_trigger_standby_is_off_without_error() -> None:
+    async def _test() -> None:
+        async with FakeEpisodeAmp() as amp:
+            amp.standby = True
+            amp.standby_status = 701
+            amp.automode = "1"
+            client = await _client(amp)
+            try:
+                state = await client.async_poll()
+                assert state.power_on is False
+                assert state.standby is True
+                assert state.last_status == 701
+                assert state.auto_mode == 1
+                assert state.manual_power_controls is False
+            finally:
+                await client.async_disconnect()
+
+    run(_test())
+
+
+def test_websocket_mute_value_one_is_unmuted() -> None:
+    async def _test() -> None:
+        async with FakeEpisodeAmp() as amp:
+            amp.mute[1] = "1"
+            amp.mute[0] = "on"
+            client = await _client(amp)
+            try:
+                state = await client.async_poll()
+                assert state.zones[0].muted is True
+                assert state.zones[1].muted is False
+                await client.async_set_mute(2, True)
+                assert amp.mute[2] == "on"
+                await client.async_set_mute(2, False)
+                assert amp.mute[2] == "off"
+            finally:
+                await client.async_disconnect()
+
+    run(_test())
+
+
+def test_default_tcp_port_uses_web_ui_websocket() -> None:
+    client = EpisodeClient("10.20.1.6", 8080, "episode", "secret")
+    assert client.websocket_url == "ws://10.20.1.6:80/ws"
+    direct = EpisodeClient("10.20.1.6", 3000, "episode", "secret")
+    assert direct.websocket_url == "ws://10.20.1.6:3000/ws"
+
+
+def test_disconnect_does_not_log_out() -> None:
     async def _test() -> None:
         async with FakeEpisodeAmp() as amp:
             client = await _client(amp)
+            await client.async_disconnect()
+            assert all(request.get("type") != "logout" for request in amp.requests)
+            assert amp.logged_in is True
+
+    run(_test())
+
+
+def test_dsp_values_follow_zone_preset() -> None:
+    async def _test() -> None:
+        async with FakeEpisodeAmp() as amp:
+            amp.dsp[0] = "2"
+            amp.presets["POP"]["delay"]["delay_sec"] = "3"
+            amp.presets["POP"]["tilt"][0]["low_tilt_freq"] = "250"
+            client = await _client(amp)
             try:
-                sock = client._writer.get_extra_info("socket")
-                assert sock is not None
-                assert sock.getsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE) == 1
+                state = await client.async_poll(include_dsp=True)
+                assert state.zones[0].dsp_preset == 2
+                assert state.zones[0].delay_ms == 3
+                assert state.zones[0].low_tilt_freq == 250
+                await client.async_set_dsp_field("set_lowtiltfreq", 0, "300")
+                assert amp.presets["POP"]["tilt"][0]["low_tilt_freq"] == "300"
+                state = await client.async_poll(include_dsp=True)
+                assert state.zones[0].low_tilt_freq == 300
             finally:
                 await client.async_disconnect()
+
+    run(_test())
+
+
+def test_reported_model_is_used_for_identity() -> None:
+    async def _test() -> None:
+        async with FakeEpisodeAmp() as amp:
+            identity = await async_discover(
+                amp.host, amp.port, amp.username, amp.password
+            )
+            assert identity.detected_model == "EA-RSP-8D-100"
 
     run(_test())
 
@@ -410,18 +491,89 @@ def test_command_timeout_default_is_8s() -> None:
     assert COMMAND_TIMEOUT_SECONDS == 8.0
 
 
-def test_read_matching_strips_spaces_from_type() -> None:
+@pytest.mark.parametrize("status", [405, 408])
+def test_signed_out_status_logs_in_again(status: int) -> None:
     async def _test() -> None:
-        client = EpisodeClient("127.0.0.1", 8080, "episode", "secret")
-        client._reader = asyncio.StreamReader()  # type: ignore[assignment]
-        client._pending_objects = [
-            {"type": " unsol_outputvol ", "status": 200},
-            {"type": " get_amp name ", "status": 200, "value": "Lab Amp"},
-        ]
-        reply = await client._async_read_matching("get_ampname")
-        assert reply["value"] == "Lab Amp"
-        client._record(reply)
-        assert client.last_type == "get_ampname"
+        async with FakeEpisodeAmp() as amp:
+            client = await _client(amp)
+            try:
+                logins_before = sum(
+                    request.get("type") == "login" for request in amp.requests
+                )
+                amp.inject_status = status
+                assert await client.async_get_ampname() == "Lab Amp"
+                logins_after = sum(
+                    request.get("type") == "login" for request in amp.requests
+                )
+                assert logins_after == logins_before + 1
+            finally:
+                await client.async_disconnect()
+
+    run(_test())
+
+
+def test_rejected_write_raises_command_error() -> None:
+    async def _test() -> None:
+        async with FakeEpisodeAmp() as amp:
+            client = await _client(amp)
+            try:
+                amp.reject_puts = True
+                with pytest.raises(EpisodeCommandError):
+                    await client.async_set_output_volume(0, 25)
+                assert amp.output_vol[0] == "20"
+            finally:
+                await client.async_disconnect()
+
+    run(_test())
+
+
+def test_device_identifiers_are_redacted() -> None:
+    async def _test() -> None:
+        async with FakeEpisodeAmp() as amp:
+            client = await _client(amp)
+            try:
+                await client.async_poll()
+                stored = str(client.last_payloads) + str(list(client.frame_log))
+                assert "TEST-SERIAL-0001" not in stored
+                assert "00:11:22:33:44:55" not in stored
+                assert amp.password not in stored
+            finally:
+                await client.async_disconnect()
+
+    run(_test())
+
+
+def test_volume_step_uses_current_volume() -> None:
+    async def _test() -> None:
+        async with FakeEpisodeAmp() as amp:
+            client = await _client(amp)
+            try:
+                await client.async_poll()
+                # Simulate a change made by the web UI after the last read.
+                amp.output_vol[0] = "40"
+                await client.async_volume_step(0, True)
+                assert amp.output_vol[0] == "41"
+                await client.async_volume_step(0, False)
+                assert amp.output_vol[0] == "40"
+            finally:
+                await client.async_disconnect()
+
+    run(_test())
+
+
+def test_mismatched_dsp_preset_keeps_defaults() -> None:
+    async def _test() -> None:
+        async with FakeEpisodeAmp() as amp:
+            amp.dsp[0] = "2"
+            amp.presets["FLAT"]["tilt"][0]["low_tilt_freq"] = "250"
+            amp.return_flat_preset = True
+            client = await _client(amp)
+            try:
+                state = await client.async_poll(include_dsp=True)
+                assert state.zones[0].dsp_preset == 2
+                assert state.zones[0].low_tilt_freq != 250
+            finally:
+                await client.async_disconnect()
 
     run(_test())
 

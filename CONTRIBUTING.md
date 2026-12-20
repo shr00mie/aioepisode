@@ -22,7 +22,6 @@ Development for the broader Episode Amplifier project (Home Assistant integratio
 
 ## Scope
 
-This repository is the async TCP JSON client only. Integration and Lovelace card bugs belong in:
+This repository is the async websocket JSON client only. Integration and Lovelace card bugs belong in:
 
 - [episode_rsp](https://github.com/shr00mie/episode_rsp)
-- [episode-amp-card](https://github.com/shr00mie/episode-amp-card)

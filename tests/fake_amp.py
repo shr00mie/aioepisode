@@ -1,106 +1,47 @@
-"""In-process fake EA-RSP TCP JSON server for off-LAN tests."""
+"""In-process fake EA-RSP websocket server for off-LAN tests."""
 
 from __future__ import annotations
 
 import asyncio
+import copy
 import json
 from typing import Any
 
-from aioepisode.client import extract_json_objects
+from websockets.asyncio.server import ServerConnection, serve
+
 from aioepisode.const import (
-    ATTR_STATUS,
-    ATTR_TYPE,
-    ATTR_VALUE,
+    AUTO_MODE_POWER_BUTTON,
     STATUS_DEFAULT_PASSWORD,
     STATUS_LOGIN_REQUIRED,
     STATUS_OK,
+    STATUS_REPEAT,
     STATUS_STANDBY,
-    TYPE_DEVICE_REBOOT,
-    AUTO_MODE_POWER_BUTTON,
-    TYPE_GET_AMPNAME,
-    TYPE_GET_AUTOMODE,
-    TYPE_GET_BRIDGEMODE,
-    TYPE_GET_DELAYMS,
-    TYPE_GET_DSPPRESET,
-    TYPE_GET_GAINOFFSET,
-    TYPE_GET_HIGHPASSENABLE,
-    TYPE_GET_HIGHPASSFILTER,
-    TYPE_GET_HIGHPASSFREQ,
-    TYPE_GET_HIGHTILTENABLE,
-    TYPE_GET_HIGHTILTFREQ,
-    TYPE_GET_HIGHTILTGAIN,
-    TYPE_GET_INPUTNAME,
-    TYPE_GET_INPUTVOL,
-    TYPE_GET_IP,
-    TYPE_GET_LIMITER,
-    TYPE_GET_LOWPASSENABLE,
-    TYPE_GET_LOWPASSFILTER,
-    TYPE_GET_LOWPASSFREQ,
-    TYPE_GET_LOWTILTENABLE,
-    TYPE_GET_LOWTILTFREQ,
-    TYPE_GET_LOWTILTGAIN,
-    TYPE_GET_MAXVOL,
-    TYPE_GET_MUTEOUTPUT,
-    TYPE_GET_OUTPUTGROUP,
-    TYPE_GET_OUTPUTNAME,
-    TYPE_GET_OUTPUTSOURCE1,
-    TYPE_GET_OUTPUTSOURCE2,
-    TYPE_GET_OUTPUTSOURCE2MODE,
-    TYPE_GET_OUTPUTVOL,
-    TYPE_GET_POWERSTATUS,
-    TYPE_GET_STEREOMONO,
-    TYPE_GET_TEMPERATURE,
-    TYPE_GET_TURNONVOL,
-    TYPE_LOGIN,
-    TYPE_SET_BRIDGEMODE,
-    TYPE_SET_DELAYMS,
-    TYPE_SET_DSPPRESET,
-    TYPE_SET_GAINOFFSET,
-    TYPE_SET_HIGHPASSENABLE,
-    TYPE_SET_HIGHPASSFILTER,
-    TYPE_SET_HIGHPASSFREQ,
-    TYPE_SET_HIGHTILTENABLE,
-    TYPE_SET_HIGHTILTFREQ,
-    TYPE_SET_HIGHTILTGAIN,
-    TYPE_SET_INPUTVOL,
-    TYPE_SET_LIMITER,
-    TYPE_SET_LOWPASSENABLE,
-    TYPE_SET_LOWPASSFILTER,
-    TYPE_SET_LOWPASSFREQ,
-    TYPE_SET_LOWTILTENABLE,
-    TYPE_SET_LOWTILTFREQ,
-    TYPE_SET_LOWTILTGAIN,
-    TYPE_SET_MAXVOL,
-    TYPE_SET_MUTEOUTPUT,
-    TYPE_SET_OUTPUTGROUP,
-    TYPE_SET_OUTPUTSOURCE1,
-    TYPE_SET_OUTPUTSOURCE2,
-    TYPE_SET_OUTPUTSOURCE2MODE,
-    TYPE_SET_OUTPUTVOL,
-    TYPE_SET_OUTPUTVOLSIGN,
-    TYPE_SET_POWERSTATUS,
-    TYPE_SET_STEREOMONO,
-    TYPE_SET_TURNONVOL,
-    VOL_DOWN,
-    VOL_UP,
-    VOLUME_MAX,
-    VOLUME_MIN,
     ZONE_COUNT,
 )
-
-
-def default_indexed(values: list[str] | None = None, *, count: int = ZONE_COUNT) -> list[dict[str, Any]]:
-    if values is None:
-        values = ["0"] * count
-    return [{"index": i, "value": values[i] if i < len(values) else "0"} for i in range(count)]
 
 
 def _repeat(value: str, count: int) -> list[str]:
     return [value] * count
 
 
+def _preset() -> dict[str, Any]:
+    return {
+        "parametric_eq": [],
+        "tilt": [
+            {"low_tilt_enable": "off", "low_tilt_freq": "100", "low_tilt_filter": "0"},
+            {"high_tilt_enable": "off", "high_tilt_freq": "10000", "high_tilt_filter": "0"},
+        ],
+        "crossover": [
+            {"low_pass_enable": "off", "low_pass_freq": "20000", "low_pass_filter": "12"},
+            {"high_pass_enable": "off", "high_pass_freq": "20", "high_pass_filter": "12"},
+        ],
+        "delay": {"delay_sec": "0", "delay_feet": "0", "delay_meters": "0"},
+        "limiter_level": "0",
+    }
+
+
 class FakeEpisodeAmp:
-    """Driver-shaped TCP JSON amplifier simulator."""
+    """WebSocket amplifier simulator shaped like the web UI API."""
 
     def __init__(
         self,
@@ -109,7 +50,6 @@ class FakeEpisodeAmp:
         password: str = "episode",
         require_login: bool = True,
         default_password_mode: bool = False,
-        terminator: bytes = b"",
         zone_count: int = ZONE_COUNT,
         input_count: int | None = None,
     ) -> None:
@@ -117,85 +57,70 @@ class FakeEpisodeAmp:
         self.password = password
         self.require_login = require_login
         self.default_password_mode = default_password_mode
-        self.terminator = terminator
         self.zone_count = zone_count
         self.input_count = input_count if input_count is not None else zone_count
         self.amp_name = "Lab Amp"
+        self.model = {
+            1: "EA-RSP-2D-200",
+            4: "EA-RSP-8D-100",
+            6: "EA-RSP-12D-100",
+            8: "EA-RSP-16D-100",
+        }.get(zone_count, "EA-RSP")
         self.power = "1"
         self.standby = False
+        self.standby_status = STATUS_STANDBY
         self.automode = str(AUTO_MODE_POWER_BUTTON)
         self.inject_status: int | None = None
+        self.logged_in = not require_login
         n = self.zone_count
         ni = self.input_count
-        self.input_names = [{"index": i, "name": f"Input {i + 1}"} for i in range(ni)]
-        self.input_vol = default_indexed(_repeat("0", ni), count=ni)
-        self.output_names = default_indexed(
-            [f"Zone {i + 1}" for i in range(n)],
-            count=n,
-        )
-        self.output_vol = default_indexed(_repeat("20", n), count=n)
-        self.mute = default_indexed(_repeat("0", n), count=n)
-        self.source1 = default_indexed(_repeat("-1", n), count=n)
-        self.source2 = default_indexed(_repeat("-1", n), count=n)
-        self.source2_mode = default_indexed(_repeat("0", n), count=n)
-        self.bridge = default_indexed(_repeat("0", n), count=n)
-        stereo = _repeat("0", n)
+        self.input_names = [f"Input {i + 1}" for i in range(ni)]
+        self.input_vol = _repeat("0", ni)
+        self.output_names = [f"Zone {i + 1}" for i in range(n)]
+        self.output_vol = _repeat("20", n)
+        self.mute = _repeat("off", n)
+        self.source1 = _repeat("-1", n)
+        self.source2 = _repeat("-1", n)
+        self.source2_mode = _repeat("0", n)
+        self.bridge = _repeat("0", n)
+        stereo = _repeat("stereo", n)
         if n > 1:
-            stereo[1] = "Off"
-        self.stereo = default_indexed(stereo, count=n)
-        self.dsp = default_indexed(_repeat("0", n), count=n)
-        self.output_group = default_indexed(
-            [str(i % 6) for i in range(n)],
-            count=n,
-        )
-        self.maxvol = default_indexed(_repeat("100", n), count=n)
-        self.turnon = default_indexed(_repeat("20", n), count=n)
-        self.gain = default_indexed(_repeat("0", n), count=n)
-        self.low_tilt_en = default_indexed(_repeat("0", n), count=n)
-        self.low_tilt_freq = default_indexed(_repeat("100", n), count=n)
-        self.low_tilt_gain = default_indexed(_repeat("0", n), count=n)
-        self.high_tilt_en = default_indexed(_repeat("0", n), count=n)
-        self.high_tilt_freq = default_indexed(_repeat("10000", n), count=n)
-        self.high_tilt_gain = default_indexed(_repeat("0", n), count=n)
-        self.lp_en = default_indexed(_repeat("0", n), count=n)
-        self.lp_freq = default_indexed(_repeat("20000", n), count=n)
-        self.lp_filter = default_indexed(_repeat("12", n), count=n)
-        self.hp_en = default_indexed(_repeat("0", n), count=n)
-        self.hp_freq = default_indexed(_repeat("20", n), count=n)
-        self.hp_filter = default_indexed(_repeat("12", n), count=n)
-        self.delay = default_indexed(_repeat("0", n), count=n)
-        self.limiter = default_indexed(_repeat("0", n), count=n)
-        self.temperature = "42"
+            stereo[1] = "mono"
+        self.stereo = stereo
+        self.dsp = _repeat("0", n)
+        self.output_group = [str(i % 6) for i in range(n)]
+        self.maxvol = _repeat("100", n)
+        self.turnon = _repeat("20", n)
+        self.gain = _repeat("0", n)
+        self.preset_names = ["FLAT", "CLASSICAL", "POP", "ROCK"]
+        self.presets = {name: _preset() for name in self.preset_names}
+        self.temperature: str | None = "42"
         self.prepend_unsol = False
-        # When set, next GET reply is preceded by a wrong-typed frame (e.g. get_maxvol).
-        self.prepend_wrong_type: str | None = None
-        # When True, get_turnonvol returns a copy of maxvol (firmware quirk).
-        self.turnon_mirrors_maxvol = False
-        # When True, accept/login but never write replies (timeout / hung API).
         self.drop_replies = False
+        self.reject_puts = False
+        self.return_flat_preset = False
+        self.requests: list[dict[str, Any]] = []
         self.ip = {
             "ipaddress": "192.168.1.50",
             "gateway": "192.168.1.1",
             "subnetmask": "255.255.255.0",
             "dnsserver": "1.1.1.1",
-            "dhcp": "on",
+            "dhcp_enable": "on",
         }
-        self._server: asyncio.Server | None = None
-        self._writers: list[asyncio.StreamWriter] = []
+        self._server: Any = None
+        self._connections: set[ServerConnection] = set()
         self.host = "127.0.0.1"
         self.port = 0
 
     async def start(self) -> tuple[str, int]:
-        self._server = await asyncio.start_server(self._handle, "127.0.0.1", 0)
-        sockets = self._server.sockets
-        assert sockets
-        self.port = sockets[0].getsockname()[1]
+        self._server = await serve(self._handle, "127.0.0.1", 0)
+        self.port = self._server.sockets[0].getsockname()[1]
         return self.host, self.port
 
     async def stop(self) -> None:
-        for writer in list(self._writers):
-            writer.close()
-        self._writers.clear()
+        for connection in list(self._connections):
+            await connection.close()
+        self._connections.clear()
         if self._server is None:
             return
         self._server.close()
@@ -209,192 +134,186 @@ class FakeEpisodeAmp:
     async def __aexit__(self, *exc: object) -> None:
         await self.stop()
 
-    async def _handle(
-        self,
-        reader: asyncio.StreamReader,
-        writer: asyncio.StreamWriter,
-    ) -> None:
-        logged_in = not self.require_login
-        buffer = ""
-        self._writers.append(writer)
+    async def _handle(self, connection: ServerConnection) -> None:
+        self._connections.add(connection)
         try:
-            while True:
-                chunk = await reader.read(4096)
-                if not chunk:
-                    break
-                buffer += chunk.decode("utf-8", errors="replace")
-                messages, buffer = extract_json_objects(buffer)
-                for msg in messages:
-                    replies = self._dispatch(msg, logged_in)
-                    if msg.get(ATTR_TYPE) == TYPE_LOGIN and replies:
-                        status = replies[0].get(ATTR_STATUS)
-                        logged_in = status == STATUS_OK
-                    if self.drop_replies:
-                        continue
-                    for reply in replies:
-                        data = json.dumps(reply, separators=(",", ":")).encode("utf-8")
-                        writer.write(data + self.terminator)
-                        await writer.drain()
-                    if msg.get(ATTR_TYPE) == TYPE_DEVICE_REBOOT:
-                        return
+            async for raw in connection:
+                if isinstance(raw, bytes):
+                    raw = raw.decode("utf-8", errors="replace")
+                try:
+                    msg = json.loads(raw)
+                except json.JSONDecodeError:
+                    continue
+                self.requests.append(msg)
+                replies = self._dispatch(msg)
+                if self.drop_replies:
+                    continue
+                for reply in replies:
+                    await connection.send(json.dumps(reply, separators=(",", ":")))
+                if msg.get("type") == "device_reboot":
+                    return
         finally:
-            if writer in self._writers:
-                self._writers.remove(writer)
-            writer.close()
-            try:
-                await writer.wait_closed()
-            except OSError:
-                pass
+            self._connections.discard(connection)
 
-    def _dispatch(self, msg: dict[str, Any], logged_in: bool) -> list[dict[str, Any]]:
-        msg_type = str(msg.get(ATTR_TYPE, ""))
+    def _status(self) -> int:
+        if self.require_login and not self.logged_in:
+            return STATUS_LOGIN_REQUIRED
+        if self.standby or self.power == "0":
+            return self.standby_status
+        return STATUS_OK
+
+    def configure_snapshot(self) -> dict[str, Any]:
+        snapshot: dict[str, Any] = {
+            "type": "configure",
+            "status": self._status(),
+            "configures": {
+                "deviceinfo": {
+                    "devicename": self.amp_name,
+                    "devicemodel": self.model,
+                    "autoonmethod": self.automode,
+                    "serialnumber": "TEST-SERIAL-0001",
+                },
+                "networkinfo": {**self.ip, "macaddress": "00:11:22:33:44:55"},
+                "amp_setttings": {
+                    "input_name": list(self.input_names),
+                    "input_level_trim": list(self.input_vol),
+                    "output_name": list(self.output_names),
+                    "output_source1": list(self.source1),
+                    "output_source2": list(self.source2),
+                    "output_source2_mode": list(self.source2_mode),
+                    "bridge_mode": list(self.bridge),
+                    "stereo_or_mono": list(self.stereo),
+                    "dsp_preset_item": list(self.preset_names),
+                    "dsp_preset": list(self.dsp),
+                    "output_group": list(self.output_group),
+                    "output_mute": list(self.mute),
+                    "output_volume": list(self.output_vol),
+                    "turnon_volume": list(self.turnon),
+                    "max_volume": list(self.maxvol),
+                    "gain_offset": list(self.gain),
+                },
+            },
+        }
+        if self.temperature is not None:
+            snapshot["temperature"] = self.temperature
+        return snapshot
+
+    def _dispatch(self, msg: dict[str, Any]) -> list[dict[str, Any]]:
+        msg_type = str(msg.get("type", ""))
         replies: list[dict[str, Any]]
-        if self.inject_status is not None:
+        if msg_type == "login":
+            if self.default_password_mode:
+                replies = [{"type": "login", "status": STATUS_DEFAULT_PASSWORD}]
+            elif msg.get("username") == self.username and msg.get("password") == self.password:
+                status = STATUS_REPEAT if self.logged_in else STATUS_OK
+                self.logged_in = True
+                replies = [{"type": "login", "status": status}]
+            else:
+                replies = [{"type": "login", "status": 400}]
+        elif msg_type == "heartbeat_request":
+            replies = [{"type": "heartbeat_request", "status": STATUS_OK}]
+        elif self.inject_status is not None and msg_type == "configure":
             status = self.inject_status
             self.inject_status = None
-            replies = [{ATTR_TYPE: msg_type, ATTR_STATUS: status}]
-        elif self.default_password_mode and msg_type == TYPE_LOGIN:
-            replies = [{ATTR_TYPE: TYPE_LOGIN, ATTR_STATUS: STATUS_DEFAULT_PASSWORD}]
-        elif msg_type == TYPE_LOGIN:
-            user = msg.get("username")
-            password = msg.get("password")
-            status = STATUS_OK if user == self.username and password == self.password else 400
-            replies = [{ATTR_TYPE: TYPE_LOGIN, ATTR_STATUS: status}]
-        elif self.require_login and not logged_in:
-            replies = [{ATTR_TYPE: msg_type, ATTR_STATUS: STATUS_LOGIN_REQUIRED}]
-        elif self.standby and msg_type != TYPE_SET_POWERSTATUS:
-            replies = [{ATTR_TYPE: msg_type, ATTR_STATUS: STATUS_STANDBY, ATTR_VALUE: self._get_value(msg_type)}]
-        elif msg_type == TYPE_DEVICE_REBOOT:
-            replies = []
-        elif msg_type.startswith("set_"):
-            self._apply_set(msg_type, msg.get(ATTR_VALUE))
-            replies = [{ATTR_TYPE: msg_type, ATTR_STATUS: STATUS_OK}]
-        else:
+            if status == STATUS_LOGIN_REQUIRED:
+                self.logged_in = False
+            snapshot = self.configure_snapshot()
+            snapshot["status"] = status
+            replies = [snapshot]
+        elif msg_type == "configure" and msg.get("direction") == "put":
+            if "changed-item" in msg or self.reject_puts:
+                replies = [{}]
+            else:
+                self._apply_configure(msg)
+                replies = [self.configure_snapshot()]
+        elif msg_type == "configure":
+            replies = [self.configure_snapshot()]
+        elif msg_type == "eq_settings" and msg.get("direction") == "put":
+            self._apply_eq(msg)
+            replies = [{"type": "eq_settings", "status": self._status()}]
+        elif msg_type == "eq_settings":
+            index = int(msg.get("dspItem", 0) or 0)
+            name = self.preset_names[index] if 0 <= index < len(self.preset_names) else self.preset_names[0]
+            if self.return_flat_preset:
+                name = "FLAT"
             replies = [
                 {
-                    ATTR_TYPE: msg_type,
-                    ATTR_STATUS: STATUS_OK,
-                    ATTR_VALUE: self._get_value(msg_type),
+                    "type": "eq_settings",
+                    "status": STATUS_OK,
+                    "dsp_settings": {"dsp_preset_info": {name: copy.deepcopy(self.presets[name])}},
                 }
             ]
+        elif msg_type == "power_status":
+            requested = str(msg.get("status", ""))
+            if requested == "poweron":
+                self.power = "1"
+                self.standby = False
+            elif requested == "poweroff":
+                self.power = "0"
+                self.standby = True
+            replies = [{"type": "power_status", "status": requested}]
+        elif msg_type == "device_reboot":
+            replies = []
+        else:
+            replies = [{}]
+
         if self.prepend_unsol and replies:
-            replies = [{ATTR_TYPE: "unsol_outputvol", ATTR_STATUS: STATUS_OK}, *replies]
+            replies = [{"type": "power_status", "status": "poweron"}, *replies]
             self.prepend_unsol = False
-        if self.prepend_wrong_type and replies:
-            wrong = {
-                ATTR_TYPE: self.prepend_wrong_type,
-                ATTR_STATUS: STATUS_OK,
-                ATTR_VALUE: self._get_value(self.prepend_wrong_type),
-            }
-            replies = [wrong, *replies]
-            self.prepend_wrong_type = None
         return replies
 
-    def _apply_set(self, msg_type: str, value: Any) -> None:
-        if msg_type == TYPE_SET_POWERSTATUS:
-            self.power = str(value)
-            self.standby = self.power == "0"
+    def _apply_configure(self, msg: dict[str, Any]) -> None:
+        items = msg.get("items")
+        if not isinstance(items, dict):
             return
-        if not isinstance(value, list):
+        tables = {
+            "output_volume": self.output_vol,
+            "output_mute": self.mute,
+            "output_source1": self.source1,
+            "output_source2": self.source2,
+            "output_source2_mode": self.source2_mode,
+            "bridge_mode": self.bridge,
+            "stereo_or_mono": self.stereo,
+            "dsp_preset": self.dsp,
+            "output_group": self.output_group,
+            "max_volume": self.maxvol,
+            "turnon_volume": self.turnon,
+            "input_level_trim": self.input_vol,
+            "gain_offset": self.gain,
+            "output_name": self.output_names,
+        }
+        for key, item in items.items():
+            if key == "devicename":
+                self.amp_name = str(item)
+                continue
+            table = tables.get(key)
+            if table is None or not isinstance(item, dict):
+                continue
+            index = int(item.get("index", -1))
+            if 0 <= index < len(table):
+                table[index] = str(item.get("value", ""))
+
+    def _apply_eq(self, msg: dict[str, Any]) -> None:
+        items = msg.get("items")
+        if not isinstance(items, dict):
             return
-        table = self._table_for_set(msg_type)
-        if table is None:
-            return
-        for item in value:
+        for key, item in items.items():
             if not isinstance(item, dict):
                 continue
-            index = int(item["index"])
-            if index < 0 or index >= len(table):
+            index = int(item.get("index", 0))
+            if not 0 <= index < len(self.preset_names):
                 continue
-            if msg_type == TYPE_SET_OUTPUTVOLSIGN:
-                step = str(item.get("value", ""))
-                current = int(table[index]["value"])
-                if step == VOL_UP:
-                    current = min(VOLUME_MAX, current + 1)
-                elif step == VOL_DOWN:
-                    current = max(VOLUME_MIN, current - 1)
-                table[index]["value"] = str(current)
-                continue
-            table[index]["value"] = str(item.get("value", ""))
-
-    def _table_for_set(self, msg_type: str) -> list[dict[str, Any]] | None:
-        mapping = {
-            TYPE_SET_OUTPUTVOL: self.output_vol,
-            TYPE_SET_OUTPUTVOLSIGN: self.output_vol,
-            TYPE_SET_MUTEOUTPUT: self.mute,
-            TYPE_SET_OUTPUTSOURCE1: self.source1,
-            TYPE_SET_OUTPUTSOURCE2: self.source2,
-            TYPE_SET_OUTPUTSOURCE2MODE: self.source2_mode,
-            TYPE_SET_BRIDGEMODE: self.bridge,
-            TYPE_SET_STEREOMONO: self.stereo,
-            TYPE_SET_DSPPRESET: self.dsp,
-            TYPE_SET_OUTPUTGROUP: self.output_group,
-            TYPE_SET_MAXVOL: self.maxvol,
-            TYPE_SET_TURNONVOL: self.turnon,
-            TYPE_SET_INPUTVOL: self.input_vol,
-            TYPE_SET_GAINOFFSET: self.gain,
-            TYPE_SET_LOWTILTENABLE: self.low_tilt_en,
-            TYPE_SET_LOWTILTFREQ: self.low_tilt_freq,
-            TYPE_SET_LOWTILTGAIN: self.low_tilt_gain,
-            TYPE_SET_HIGHTILTENABLE: self.high_tilt_en,
-            TYPE_SET_HIGHTILTFREQ: self.high_tilt_freq,
-            TYPE_SET_HIGHTILTGAIN: self.high_tilt_gain,
-            TYPE_SET_LOWPASSENABLE: self.lp_en,
-            TYPE_SET_LOWPASSFREQ: self.lp_freq,
-            TYPE_SET_LOWPASSFILTER: self.lp_filter,
-            TYPE_SET_HIGHPASSENABLE: self.hp_en,
-            TYPE_SET_HIGHPASSFREQ: self.hp_freq,
-            TYPE_SET_HIGHPASSFILTER: self.hp_filter,
-            TYPE_SET_DELAYMS: self.delay,
-            TYPE_SET_LIMITER: self.limiter,
-        }
-        return mapping.get(msg_type)
-
-    def _get_value(self, msg_type: str) -> Any:
-        if msg_type == TYPE_GET_AMPNAME:
-            return self.amp_name
-        if msg_type == TYPE_GET_POWERSTATUS:
-            return self.power
-        if msg_type == TYPE_GET_AUTOMODE:
-            return self.automode
-        if msg_type == TYPE_GET_IP:
-            return self.ip
-        if msg_type == TYPE_GET_TEMPERATURE:
-            return self.temperature
-        if msg_type == TYPE_GET_INPUTNAME:
-            return self.input_names
-        tables = {
-            TYPE_GET_INPUTVOL: self.input_vol,
-            TYPE_GET_OUTPUTNAME: self.output_names,
-            TYPE_GET_OUTPUTVOL: self.output_vol,
-            TYPE_GET_MUTEOUTPUT: self.mute,
-            TYPE_GET_OUTPUTSOURCE1: self.source1,
-            TYPE_GET_OUTPUTSOURCE2: self.source2,
-            TYPE_GET_OUTPUTSOURCE2MODE: self.source2_mode,
-            TYPE_GET_BRIDGEMODE: self.bridge,
-            TYPE_GET_STEREOMONO: self.stereo,
-            TYPE_GET_DSPPRESET: self.dsp,
-            TYPE_GET_OUTPUTGROUP: self.output_group,
-            TYPE_GET_MAXVOL: self.maxvol,
-            TYPE_GET_TURNONVOL: (
-                [dict(item) for item in self.maxvol]
-                if self.turnon_mirrors_maxvol
-                else self.turnon
-            ),
-            TYPE_GET_GAINOFFSET: self.gain,
-            TYPE_GET_LOWTILTENABLE: self.low_tilt_en,
-            TYPE_GET_LOWTILTFREQ: self.low_tilt_freq,
-            TYPE_GET_LOWTILTGAIN: self.low_tilt_gain,
-            TYPE_GET_HIGHTILTENABLE: self.high_tilt_en,
-            TYPE_GET_HIGHTILTFREQ: self.high_tilt_freq,
-            TYPE_GET_HIGHTILTGAIN: self.high_tilt_gain,
-            TYPE_GET_LOWPASSENABLE: self.lp_en,
-            TYPE_GET_LOWPASSFREQ: self.lp_freq,
-            TYPE_GET_LOWPASSFILTER: self.lp_filter,
-            TYPE_GET_HIGHPASSENABLE: self.hp_en,
-            TYPE_GET_HIGHPASSFREQ: self.hp_freq,
-            TYPE_GET_HIGHPASSFILTER: self.hp_filter,
-            TYPE_GET_DELAYMS: self.delay,
-            TYPE_GET_LIMITER: self.limiter,
-        }
-        return tables.get(msg_type, [])
+            preset = self.presets[self.preset_names[index]]
+            value = str(item.get("value", ""))
+            if key.startswith("low_tilt"):
+                preset["tilt"][0][key] = value
+            elif key.startswith("high_tilt"):
+                preset["tilt"][1][key] = value
+            elif key.startswith("low_pass"):
+                preset["crossover"][0][key] = value
+            elif key.startswith("high_pass"):
+                preset["crossover"][1][key] = value
+            elif key == "delay_sec":
+                preset["delay"]["delay_sec"] = value
+            elif key == "limiter_level":
+                preset["limiter_level"] = value
