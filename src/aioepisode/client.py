@@ -31,7 +31,7 @@ from .const import (
     AUTO_MODE_POWER_BUTTON,
     COMMAND_TIMEOUT_SECONDS,
     DEFAULT_PORT,
-    FRAME_LOG_MAX,
+    MESSAGE_LOG_MAX,
     HEARTBEAT_INTERVAL_SECONDS,
     KNOWN_MODELS,
     MIN_COMMAND_INTERVAL_SECONDS,
@@ -48,71 +48,43 @@ from .const import (
     STATUS_SIGNED_OUT,
     STATUS_STANDBY,
     TYPE_DEVICE_REBOOT,
-    TYPE_GET_AMPNAME,
+    FIELD_DEVICE_NAME,
     TYPE_HEARTBEAT,
-    TYPE_GET_AUTOMODE,
-    TYPE_GET_BRIDGEMODE,
-    TYPE_GET_DELAYMS,
-    TYPE_GET_DSPPRESET,
-    TYPE_GET_GAINOFFSET,
-    TYPE_GET_HIGHPASSENABLE,
-    TYPE_GET_HIGHPASSFILTER,
-    TYPE_GET_HIGHPASSFREQ,
-    TYPE_GET_HIGHTILTENABLE,
-    TYPE_GET_HIGHTILTFREQ,
-    TYPE_GET_HIGHTILTGAIN,
-    TYPE_GET_INPUTNAME,
-    TYPE_GET_INPUTVOL,
-    TYPE_GET_IP,
-    TYPE_GET_LIMITER,
-    TYPE_GET_LOWPASSENABLE,
-    TYPE_GET_LOWPASSFILTER,
-    TYPE_GET_LOWPASSFREQ,
-    TYPE_GET_LOWTILTENABLE,
-    TYPE_GET_LOWTILTFREQ,
-    TYPE_GET_LOWTILTGAIN,
-    TYPE_GET_MAXVOL,
-    TYPE_GET_MUTEOUTPUT,
-    TYPE_GET_OUTPUTGROUP,
-    TYPE_GET_OUTPUTNAME,
-    TYPE_GET_OUTPUTSOURCE1,
-    TYPE_GET_OUTPUTSOURCE2,
-    TYPE_GET_OUTPUTSOURCE2MODE,
-    TYPE_GET_OUTPUTVOL,
-    TYPE_GET_POWERSTATUS,
-    TYPE_GET_STEREOMONO,
-    TYPE_GET_TEMPERATURE,
-    TYPE_GET_TURNONVOL,
+    FIELD_AUTO_MODE,
+    FIELD_BRIDGE_MODE,
+    FIELD_DELAY,
+    FIELD_DSP_PRESET,
+    FIELD_GAIN_OFFSET,
+    FIELD_HIGH_PASS_ENABLE,
+    FIELD_HIGH_PASS_FILTER,
+    FIELD_HIGH_PASS_FREQ,
+    FIELD_HIGH_TILT_ENABLE,
+    FIELD_HIGH_TILT_FREQ,
+    FIELD_HIGH_TILT_GAIN,
+    FIELD_INPUT_NAME,
+    FIELD_INPUT_LEVEL_TRIM,
+    FIELD_NETWORK_INFO,
+    FIELD_LIMITER,
+    FIELD_LOW_PASS_ENABLE,
+    FIELD_LOW_PASS_FILTER,
+    FIELD_LOW_PASS_FREQ,
+    FIELD_LOW_TILT_ENABLE,
+    FIELD_LOW_TILT_FREQ,
+    FIELD_LOW_TILT_GAIN,
+    FIELD_MAX_VOLUME,
+    FIELD_OUTPUT_MUTE,
+    FIELD_OUTPUT_GROUP,
+    FIELD_OUTPUT_NAME,
+    FIELD_OUTPUT_SOURCE1,
+    FIELD_OUTPUT_SOURCE2,
+    FIELD_OUTPUT_SOURCE2_MODE,
+    FIELD_OUTPUT_VOLUME,
+    FIELD_POWER_STATUS,
+    FIELD_STEREO_OR_MONO,
+    FIELD_TEMPERATURE,
+    FIELD_TURNON_VOLUME,
     TYPE_LOGIN,
-    TYPE_SET_BRIDGEMODE,
-    TYPE_SET_DELAYMS,
-    TYPE_SET_DSPPRESET,
-    TYPE_SET_GAINOFFSET,
-    TYPE_SET_HIGHPASSENABLE,
-    TYPE_SET_HIGHPASSFILTER,
-    TYPE_SET_HIGHPASSFREQ,
-    TYPE_SET_HIGHTILTENABLE,
-    TYPE_SET_HIGHTILTFREQ,
-    TYPE_SET_HIGHTILTGAIN,
-    TYPE_SET_INPUTVOL,
-    TYPE_SET_LIMITER,
-    TYPE_SET_LOWPASSENABLE,
-    TYPE_SET_LOWPASSFILTER,
-    TYPE_SET_LOWPASSFREQ,
-    TYPE_SET_LOWTILTENABLE,
-    TYPE_SET_LOWTILTFREQ,
-    TYPE_SET_LOWTILTGAIN,
-    TYPE_SET_MAXVOL,
-    TYPE_SET_MUTEOUTPUT,
-    TYPE_SET_OUTPUTGROUP,
-    TYPE_SET_OUTPUTSOURCE1,
-    TYPE_SET_OUTPUTSOURCE2,
-    TYPE_SET_OUTPUTSOURCE2MODE,
-    TYPE_SET_OUTPUTVOL,
-    TYPE_SET_OUTPUTVOLSIGN,
-    TYPE_SET_POWERSTATUS,
-    TYPE_SET_STEREOMONO,
-    TYPE_SET_TURNONVOL,
+    FIELD_OUTPUT_VOLUME_STEP,
     VOL_DOWN,
     VOL_UP,
     VOLUME_MAX,
@@ -134,39 +106,39 @@ RELOGIN_STATUSES = frozenset({STATUS_LOGIN_REQUIRED, STATUS_SIGNED_OUT, 408})
 
 # Command name used by the public setter methods -> websocket configure key.
 _CONFIGURE_SET_KEYS: dict[str, str] = {
-    TYPE_SET_OUTPUTVOL: "output_volume",
-    TYPE_SET_MUTEOUTPUT: "output_mute",
-    TYPE_SET_OUTPUTSOURCE1: "output_source1",
-    TYPE_SET_OUTPUTSOURCE2: "output_source2",
-    TYPE_SET_OUTPUTSOURCE2MODE: "output_source2_mode",
-    TYPE_SET_BRIDGEMODE: "bridge_mode",
-    TYPE_SET_STEREOMONO: "stereo_or_mono",
-    TYPE_SET_DSPPRESET: "dsp_preset",
-    TYPE_SET_OUTPUTGROUP: "output_group",
-    TYPE_SET_MAXVOL: "max_volume",
-    TYPE_SET_TURNONVOL: "turnon_volume",
-    TYPE_SET_INPUTVOL: "input_level_trim",
-    TYPE_SET_GAINOFFSET: "gain_offset",
+    FIELD_OUTPUT_VOLUME: "output_volume",
+    FIELD_OUTPUT_MUTE: "output_mute",
+    FIELD_OUTPUT_SOURCE1: "output_source1",
+    FIELD_OUTPUT_SOURCE2: "output_source2",
+    FIELD_OUTPUT_SOURCE2_MODE: "output_source2_mode",
+    FIELD_BRIDGE_MODE: "bridge_mode",
+    FIELD_STEREO_OR_MONO: "stereo_or_mono",
+    FIELD_DSP_PRESET: "dsp_preset",
+    FIELD_OUTPUT_GROUP: "output_group",
+    FIELD_MAX_VOLUME: "max_volume",
+    FIELD_TURNON_VOLUME: "turnon_volume",
+    FIELD_INPUT_LEVEL_TRIM: "input_level_trim",
+    FIELD_GAIN_OFFSET: "gain_offset",
 }
 
 # Command name used by the public setter methods -> websocket eq_settings key.
 # The index of these writes is the
 # DSP preset, and each zone uses the preset selected in dsp_preset.
 _EQ_SET_KEYS: dict[str, str] = {
-    TYPE_SET_LOWTILTENABLE: "low_tilt_enable",
-    TYPE_SET_LOWTILTFREQ: "low_tilt_freq",
-    TYPE_SET_LOWTILTGAIN: "low_tilt_filter",
-    TYPE_SET_HIGHTILTENABLE: "high_tilt_enable",
-    TYPE_SET_HIGHTILTFREQ: "high_tilt_freq",
-    TYPE_SET_HIGHTILTGAIN: "high_tilt_filter",
-    TYPE_SET_LOWPASSENABLE: "low_pass_enable",
-    TYPE_SET_LOWPASSFREQ: "low_pass_freq",
-    TYPE_SET_LOWPASSFILTER: "low_pass_filter",
-    TYPE_SET_HIGHPASSENABLE: "high_pass_enable",
-    TYPE_SET_HIGHPASSFREQ: "high_pass_freq",
-    TYPE_SET_HIGHPASSFILTER: "high_pass_filter",
-    TYPE_SET_DELAYMS: "delay_sec",
-    TYPE_SET_LIMITER: "limiter_level",
+    FIELD_LOW_TILT_ENABLE: "low_tilt_enable",
+    FIELD_LOW_TILT_FREQ: "low_tilt_freq",
+    FIELD_LOW_TILT_GAIN: "low_tilt_filter",
+    FIELD_HIGH_TILT_ENABLE: "high_tilt_enable",
+    FIELD_HIGH_TILT_FREQ: "high_tilt_freq",
+    FIELD_HIGH_TILT_GAIN: "high_tilt_filter",
+    FIELD_LOW_PASS_ENABLE: "low_pass_enable",
+    FIELD_LOW_PASS_FREQ: "low_pass_freq",
+    FIELD_LOW_PASS_FILTER: "low_pass_filter",
+    FIELD_HIGH_PASS_ENABLE: "high_pass_enable",
+    FIELD_HIGH_PASS_FREQ: "high_pass_freq",
+    FIELD_HIGH_PASS_FILTER: "high_pass_filter",
+    FIELD_DELAY: "delay_sec",
+    FIELD_LIMITER: "limiter_level",
 }
 
 _ON_OFF_KEYS = frozenset(
@@ -180,21 +152,21 @@ _ON_OFF_KEYS = frozenset(
     }
 )
 
-_GET_TO_SETTING: dict[str, str] = {
-    TYPE_GET_INPUTVOL: "input_level_trim",
-    TYPE_GET_OUTPUTNAME: "output_name",
-    TYPE_GET_OUTPUTVOL: "output_volume",
-    TYPE_GET_MUTEOUTPUT: "output_mute",
-    TYPE_GET_OUTPUTSOURCE1: "output_source1",
-    TYPE_GET_OUTPUTSOURCE2: "output_source2",
-    TYPE_GET_OUTPUTSOURCE2MODE: "output_source2_mode",
-    TYPE_GET_BRIDGEMODE: "bridge_mode",
-    TYPE_GET_STEREOMONO: "stereo_or_mono",
-    TYPE_GET_DSPPRESET: "dsp_preset",
-    TYPE_GET_OUTPUTGROUP: "output_group",
-    TYPE_GET_MAXVOL: "max_volume",
-    TYPE_GET_TURNONVOL: "turnon_volume",
-    TYPE_GET_GAINOFFSET: "gain_offset",
+_FIELD_TO_SETTING: dict[str, str] = {
+    FIELD_INPUT_LEVEL_TRIM: "input_level_trim",
+    FIELD_OUTPUT_NAME: "output_name",
+    FIELD_OUTPUT_VOLUME: "output_volume",
+    FIELD_OUTPUT_MUTE: "output_mute",
+    FIELD_OUTPUT_SOURCE1: "output_source1",
+    FIELD_OUTPUT_SOURCE2: "output_source2",
+    FIELD_OUTPUT_SOURCE2_MODE: "output_source2_mode",
+    FIELD_BRIDGE_MODE: "bridge_mode",
+    FIELD_STEREO_OR_MONO: "stereo_or_mono",
+    FIELD_DSP_PRESET: "dsp_preset",
+    FIELD_OUTPUT_GROUP: "output_group",
+    FIELD_MAX_VOLUME: "max_volume",
+    FIELD_TURNON_VOLUME: "turnon_volume",
+    FIELD_GAIN_OFFSET: "gain_offset",
 }
 
 
@@ -324,7 +296,7 @@ class EpisodeClient:
         self.last_status: int | None = None
         self.last_type: str | None = None
         self.last_payloads: dict[str, Any] = {}
-        self.frame_log: deque[dict[str, str]] = deque(maxlen=FRAME_LOG_MAX)
+        self.message_log: deque[dict[str, str]] = deque(maxlen=MESSAGE_LOG_MAX)
         self._ws: ClientConnection | None = None
         self._lock = asyncio.Lock()
         self._next_send_at = 0.0
@@ -387,7 +359,7 @@ class EpisodeClient:
         ws = self._ws
         self._ws = None
         self._next_send_at = 0.0
-        self.frame_log.clear()
+        self.message_log.clear()
         if ws is None:
             return
         try:
@@ -424,17 +396,18 @@ class EpisodeClient:
         *,
         value: Any = _OMIT,
         expect_reply: bool = True,
+        read: bool = False,
     ) -> dict[str, Any] | None:
-        """Dispatch a command name to the matching websocket request."""
+        """Dispatch a websocket field to the matching configure request."""
         async with self._lock:
             for attempt in range(2):
                 self._request_sent = False
                 try:
                     await self._async_ensure_connected()
                     self._request_sent = False
-                    if msg_type.startswith("get_"):
+                    if read:
                         return await self._async_read_named_value(msg_type)
-                    if msg_type == TYPE_SET_POWERSTATUS:
+                    if msg_type == FIELD_POWER_STATUS:
                         on = str(value) == "1"
                         await self._async_set_power(on)
                         return {"type": msg_type, "status": STATUS_OK}
@@ -444,7 +417,7 @@ class EpisodeClient:
                     if msg_type in _CONFIGURE_SET_KEYS or msg_type in _EQ_SET_KEYS:
                         await self._async_apply_indexed_set(msg_type, value)
                         return {"type": msg_type, "status": STATUS_OK}
-                    if msg_type == TYPE_SET_OUTPUTVOLSIGN:
+                    if msg_type == FIELD_OUTPUT_VOLUME_STEP:
                         await self._async_volume_sign(value)
                         return {"type": msg_type, "status": STATUS_OK}
                     raise EpisodeCommandError(f"Unsupported command {msg_type}")
@@ -455,7 +428,7 @@ class EpisodeClient:
                     await self.async_disconnect()
                     # Reads can be repeated. A write is repeated only when the
                     # connection was already closed and nothing was sent.
-                    retry = msg_type.startswith("get_") or (
+                    retry = read or (
                         isinstance(err, UnsentConnectionError) and not self._request_sent
                     )
                     if attempt == 0 and retry and not isinstance(err, TimeoutError):
@@ -468,7 +441,7 @@ class EpisodeClient:
 
     async def async_get(self, msg_type: str) -> dict[str, Any]:
         """Read a named value from the websocket configure snapshot."""
-        response = await self.async_request(msg_type)
+        response = await self.async_request(msg_type, read=True)
         if response is None:
             raise EpisodeCommandError(f"No response for {msg_type}")
         return response
@@ -485,18 +458,18 @@ class EpisodeClient:
 
     async def async_get_ampname(self) -> str:
         """Return the amplifier name."""
-        response = await self.async_get(TYPE_GET_AMPNAME)
+        response = await self.async_get(FIELD_DEVICE_NAME)
         value = response.get(ATTR_VALUE, "")
         return value if isinstance(value, str) else str(value)
 
     async def async_get_powerstatus(self) -> bool:
         """Return whether the amplifier is powered on."""
-        response = await self.async_get(TYPE_GET_POWERSTATUS)
+        response = await self.async_get(FIELD_POWER_STATUS)
         return str(response.get(ATTR_VALUE, "0")) == "1"
 
     async def async_get_automode(self) -> int:
         """Return Power Mode: 0=Power Button, 1=Voltage Trigger, 2=Audio Sense."""
-        response = await self.async_get(TYPE_GET_AUTOMODE)
+        response = await self.async_get(FIELD_AUTO_MODE)
         return _as_int(response.get(ATTR_VALUE), AUTO_MODE_POWER_BUTTON)
 
     async def async_set_powerstatus(self, on: bool) -> None:
@@ -526,22 +499,22 @@ class EpisodeClient:
 
     async def async_set_output_volume(self, index: int, volume: int) -> None:
         """Set the absolute volume of one output."""
-        await self.async_set_indexed(TYPE_SET_OUTPUTVOL, index, str(volume))
+        await self.async_set_indexed(FIELD_OUTPUT_VOLUME, index, str(volume))
 
     async def async_volume_step(self, index: int, up: bool) -> None:
         """Change one output volume by one step from its current value."""
         await self.async_request(
-            TYPE_SET_OUTPUTVOLSIGN,
+            FIELD_OUTPUT_VOLUME_STEP,
             value=[{"index": index, "value": VOL_UP if up else VOL_DOWN}],
         )
 
     async def async_set_mute(self, index: int, muted: bool) -> None:
         """Mute or unmute one output."""
-        await self.async_set_indexed(TYPE_SET_MUTEOUTPUT, index, "1" if muted else "0")
+        await self.async_set_indexed(FIELD_OUTPUT_MUTE, index, "1" if muted else "0")
 
     async def async_set_source(self, index: int, source: int) -> None:
         """Select the primary input for one output."""
-        await self.async_set_indexed(TYPE_SET_OUTPUTSOURCE1, index, str(source))
+        await self.async_set_indexed(FIELD_OUTPUT_SOURCE1, index, str(source))
 
     async def async_disconnect_source(self, index: int) -> None:
         """Disconnect the primary input of one output."""
@@ -549,7 +522,7 @@ class EpisodeClient:
 
     async def async_set_output_group(self, index: int, group: int) -> None:
         """Assign one output to an output group."""
-        await self.async_set_indexed(TYPE_SET_OUTPUTGROUP, index, str(group))
+        await self.async_set_indexed(FIELD_OUTPUT_GROUP, index, str(group))
 
     async def async_reboot(self) -> None:
         """Ask the amplifier to reboot."""
@@ -610,7 +583,7 @@ class EpisodeClient:
 
     async def async_set_input_trim(self, index: int, value: int) -> None:
         """Set the input level trim for one input."""
-        await self.async_set_indexed(TYPE_SET_INPUTVOL, index, str(value))
+        await self.async_set_indexed(FIELD_INPUT_LEVEL_TRIM, index, str(value))
 
     async def _async_ensure_connected(self) -> None:
         if self._ws is None or self._socket_closed():
@@ -694,7 +667,7 @@ class EpisodeClient:
             except ConnectionClosed as err:
                 raise ConnectionError("Amplifier closed the websocket") from err
             text = raw.decode("utf-8", errors="replace") if isinstance(raw, bytes) else raw
-            self._log_frame("rx", text, None)
+            self._log_message("rx", text, None)
             try:
                 message = json.loads(text)
             except json.JSONDecodeError:
@@ -880,26 +853,26 @@ class EpisodeClient:
         status = _status_of(snapshot)
         deviceinfo = self._section("deviceinfo")
         settings = self._section("amp_setttings")
-        if msg_type == TYPE_GET_AMPNAME:
+        if msg_type == FIELD_DEVICE_NAME:
             value: Any = deviceinfo.get("devicename", "")
-        elif msg_type == TYPE_GET_POWERSTATUS:
+        elif msg_type == FIELD_POWER_STATUS:
             value = "0" if status in STANDBY_STATUSES else "1"
-        elif msg_type == TYPE_GET_AUTOMODE:
+        elif msg_type == FIELD_AUTO_MODE:
             value = str(deviceinfo.get("autoonmethod", AUTO_MODE_POWER_BUTTON))
-        elif msg_type == TYPE_GET_IP:
+        elif msg_type == FIELD_NETWORK_INFO:
             value = self._section("networkinfo")
-        elif msg_type == TYPE_GET_INPUTNAME:
+        elif msg_type == FIELD_INPUT_NAME:
             names = settings.get("input_name", [])
             value = [
                 {"index": i, "name": str(name)}
                 for i, name in enumerate(names if isinstance(names, list) else [])
             ]
-        elif msg_type == TYPE_GET_TEMPERATURE:
+        elif msg_type == FIELD_TEMPERATURE:
             value = snapshot.get("temperature")
             if value is None:
                 return {"type": msg_type, "status": STATUS_STANDBY, "value": None}
-        elif msg_type in _GET_TO_SETTING:
-            values = settings.get(_GET_TO_SETTING[msg_type], [])
+        elif msg_type in _FIELD_TO_SETTING:
+            values = settings.get(_FIELD_TO_SETTING[msg_type], [])
             value = [
                 {"index": i, "value": self._named_value(msg_type, item)}
                 for i, item in enumerate(values if isinstance(values, list) else [])
@@ -908,20 +881,20 @@ class EpisodeClient:
             state = self._state_from_configure(snapshot)
             await self._async_apply_dsp(state)
             attr = {
-                TYPE_GET_LOWTILTENABLE: "low_tilt_enable",
-                TYPE_GET_LOWTILTFREQ: "low_tilt_freq",
-                TYPE_GET_LOWTILTGAIN: "low_tilt_gain",
-                TYPE_GET_HIGHTILTENABLE: "high_tilt_enable",
-                TYPE_GET_HIGHTILTFREQ: "high_tilt_freq",
-                TYPE_GET_HIGHTILTGAIN: "high_tilt_gain",
-                TYPE_GET_LOWPASSENABLE: "lowpass_enable",
-                TYPE_GET_LOWPASSFREQ: "lowpass_freq",
-                TYPE_GET_LOWPASSFILTER: "lowpass_filter",
-                TYPE_GET_HIGHPASSENABLE: "highpass_enable",
-                TYPE_GET_HIGHPASSFREQ: "highpass_freq",
-                TYPE_GET_HIGHPASSFILTER: "highpass_filter",
-                TYPE_GET_DELAYMS: "delay_ms",
-                TYPE_GET_LIMITER: "limiter",
+                FIELD_LOW_TILT_ENABLE: "low_tilt_enable",
+                FIELD_LOW_TILT_FREQ: "low_tilt_freq",
+                FIELD_LOW_TILT_GAIN: "low_tilt_gain",
+                FIELD_HIGH_TILT_ENABLE: "high_tilt_enable",
+                FIELD_HIGH_TILT_FREQ: "high_tilt_freq",
+                FIELD_HIGH_TILT_GAIN: "high_tilt_gain",
+                FIELD_LOW_PASS_ENABLE: "lowpass_enable",
+                FIELD_LOW_PASS_FREQ: "lowpass_freq",
+                FIELD_LOW_PASS_FILTER: "lowpass_filter",
+                FIELD_HIGH_PASS_ENABLE: "highpass_enable",
+                FIELD_HIGH_PASS_FREQ: "highpass_freq",
+                FIELD_HIGH_PASS_FILTER: "highpass_filter",
+                FIELD_DELAY: "delay_ms",
+                FIELD_LIMITER: "limiter",
             }.get(msg_type)
             if attr is None:
                 raise EpisodeCommandError(f"Unsupported read {msg_type}")
@@ -939,11 +912,11 @@ class EpisodeClient:
 
     @staticmethod
     def _named_value(msg_type: str, item: Any) -> str:
-        if msg_type == TYPE_GET_MUTEOUTPUT:
+        if msg_type == FIELD_OUTPUT_MUTE:
             return "1" if parse_ws_switch(item) else "0"
-        if msg_type == TYPE_GET_BRIDGEMODE:
+        if msg_type == FIELD_BRIDGE_MODE:
             return "1" if parse_ws_switch(item) else "0"
-        if msg_type == TYPE_GET_STEREOMONO:
+        if msg_type == FIELD_STEREO_OR_MONO:
             return parse_stereo_mono(str(item))
         return "" if item is None else str(item)
 
@@ -1164,7 +1137,7 @@ class EpisodeClient:
                 text = raw.decode("utf-8", errors="replace")
             else:
                 text = raw
-            self._log_frame("rx", text, None)
+            self._log_message("rx", text, None)
             try:
                 response = json.loads(text)
             except json.JSONDecodeError:
@@ -1220,16 +1193,16 @@ class EpisodeClient:
             raise UnsentConnectionError("Amplifier closed the websocket")
         data = json.dumps(payload, separators=(",", ":"))
         _LOGGER.debug("Episode TX %s", payload.get(ATTR_TYPE))
-        self._log_frame("tx", data, payload)
+        self._log_message("tx", data, payload)
         try:
             await self._ws.send(data)
         except ConnectionClosed as err:
-            # The frame may have reached the amplifier before the close.
+            # The message may have reached the amplifier before the close.
             raise ConnectionError("Amplifier closed the websocket") from err
         self._request_sent = True
         self._schedule_next_send()
 
-    def _log_frame(self, direction: str, text: str, payload: dict[str, Any] | None) -> None:
+    def _log_message(self, direction: str, text: str, payload: dict[str, Any] | None) -> None:
         if payload is not None:
             safe = _redact_payload(payload)
             text = json.dumps(safe, separators=(",", ":"))
@@ -1247,7 +1220,7 @@ class EpisodeClient:
             if self.password:
                 text = text.replace(self.password, "***")
         encoded = text.encode("utf-8", errors="replace")
-        self.frame_log.append(
+        self.message_log.append(
             {
                 "dir": direction,
                 "hex": encoded.hex(),

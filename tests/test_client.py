@@ -23,7 +23,7 @@ from aioepisode import (
 )
 from aioepisode.const import (
     COMMAND_TIMEOUT_SECONDS,
-    FRAME_LOG_MAX,
+    MESSAGE_LOG_MAX,
     HEARTBEAT_INTERVAL_SECONDS,
     SOURCE_DISCONNECTED,
     STATUS_LOGIN_REQUIRED,
@@ -53,23 +53,23 @@ def test_login_and_ampname() -> None:
     run(_test())
 
 
-def test_frame_log_redacts_password_and_is_bounded() -> None:
+def test_message_log_redacts_password_and_is_bounded() -> None:
     async def _test() -> None:
         password = "super-secret-password"
         async with FakeEpisodeAmp(password=password) as amp:
             client = EpisodeClient(amp.host, amp.port, amp.username, password)
             await client.async_connect()
             try:
-                for frame in client.frame_log:
-                    assert password not in frame["utf8"]
-                    assert password.encode().hex() not in frame["hex"]
-                assert client.frame_log.maxlen == FRAME_LOG_MAX
-                for _ in range(FRAME_LOG_MAX + 20):
+                for message in client.message_log:
+                    assert password not in message["utf8"]
+                    assert password.encode().hex() not in message["hex"]
+                assert client.message_log.maxlen == MESSAGE_LOG_MAX
+                for _ in range(MESSAGE_LOG_MAX + 20):
                     await client.async_get_ampname()
-                assert len(client.frame_log) <= FRAME_LOG_MAX
+                assert len(client.message_log) <= MESSAGE_LOG_MAX
             finally:
                 await client.async_disconnect()
-            assert len(client.frame_log) == 0
+            assert len(client.message_log) == 0
 
     run(_test())
 
@@ -267,9 +267,9 @@ def test_dsp_poll_and_set() -> None:
         async with FakeEpisodeAmp() as amp:
             client = await _client(amp)
             try:
-                await client.async_set_dsp_field("set_dsppreset", 0, "3")
-                await client.async_set_dsp_field("set_stereomono", 0, "1")
-                await client.async_set_dsp_field("set_bridgemode", 0, "1")
+                await client.async_set_dsp_field("dsp_preset", 0, "3")
+                await client.async_set_dsp_field("stereo_or_mono", 0, "1")
+                await client.async_set_dsp_field("bridge_mode", 0, "1")
                 state = await client.async_poll(include_dsp=True)
                 assert state.zones[0].dsp_preset == 3
                 assert state.zones[0].stereo_mono == "1"
@@ -289,9 +289,9 @@ def test_zone_config_and_output_group_always_polled() -> None:
         async with FakeEpisodeAmp() as amp:
             client = await _client(amp)
             try:
-                await client.async_set_dsp_field("set_dsppreset", 0, "2")
-                await client.async_set_dsp_field("set_maxvol", 0, "80")
-                await client.async_set_dsp_field("set_turnonvol", 0, "30")
+                await client.async_set_dsp_field("dsp_preset", 0, "2")
+                await client.async_set_dsp_field("max_volume", 0, "80")
+                await client.async_set_dsp_field("turnon_volume", 0, "30")
                 await client.async_set_output_group(0, 2)
                 await client.async_set_output_group(1, 2)
                 state = await client.async_poll(include_dsp=False)
@@ -307,32 +307,13 @@ def test_zone_config_and_output_group_always_polled() -> None:
     run(_test())
 
 
-def test_skips_mismatched_reply_before_turnonvol() -> None:
-    """A stale get_maxvol must not be applied as get_turnonvol."""
-
-    async def _test() -> None:
-        async with FakeEpisodeAmp() as amp:
-            client = await _client(amp)
-            try:
-                await client.async_set_dsp_field("set_maxvol", 0, "80")
-                await client.async_set_dsp_field("set_turnonvol", 0, "30")
-                amp.prepend_wrong_type = "get_maxvol"
-                state = await client.async_poll(include_dsp=False)
-                assert state.zones[0].max_vol == 80
-                assert state.zones[0].turn_on_vol == 30
-            finally:
-                await client.async_disconnect()
-
-    run(_test())
-
-
 def test_turnon_volume_is_read_from_websocket_snapshot() -> None:
     async def _test() -> None:
         async with FakeEpisodeAmp() as amp:
             client = await _client(amp)
             try:
-                await client.async_set_dsp_field("set_maxvol", 0, "80")
-                await client.async_set_dsp_field("set_turnonvol", 0, "30")
+                await client.async_set_dsp_field("max_volume", 0, "80")
+                await client.async_set_dsp_field("turnon_volume", 0, "30")
                 state = await client.async_poll(include_dsp=False)
                 assert state.zones[0].max_vol == 80
                 assert state.zones[0].turn_on_vol == 30
@@ -390,7 +371,7 @@ def test_websocket_mute_value_one_is_unmuted() -> None:
     run(_test())
 
 
-def test_default_tcp_port_uses_web_ui_websocket() -> None:
+def test_stored_port_8080_uses_web_ui_websocket() -> None:
     client = EpisodeClient("10.20.1.6", 8080, "episode", "secret")
     assert client.websocket_url == "ws://10.20.1.6:80/ws"
     direct = EpisodeClient("10.20.1.6", 3000, "episode", "secret")
@@ -420,7 +401,7 @@ def test_dsp_values_follow_zone_preset() -> None:
                 assert state.zones[0].dsp_preset == 2
                 assert state.zones[0].delay_ms == 3
                 assert state.zones[0].low_tilt_freq == 250
-                await client.async_set_dsp_field("set_lowtiltfreq", 0, "300")
+                await client.async_set_dsp_field("low_tilt_freq", 0, "300")
                 assert amp.presets["POP"]["tilt"][0]["low_tilt_freq"] == "300"
                 state = await client.async_poll(include_dsp=True)
                 assert state.zones[0].low_tilt_freq == 300
@@ -535,7 +516,7 @@ def test_device_identifiers_are_redacted() -> None:
             client = await _client(amp)
             try:
                 await client.async_poll()
-                stored = str(client.last_payloads) + str(list(client.frame_log))
+                stored = str(client.last_payloads) + str(list(client.message_log))
                 assert "TEST-SERIAL-0001" not in stored
                 assert "00:11:22:33:44:55" not in stored
                 assert amp.password not in stored

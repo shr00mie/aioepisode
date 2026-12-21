@@ -15,13 +15,6 @@ class EpisodeDefaultPasswordError(EpisodeError):
     """Amp requires the default web-UI password to be changed (status 403)."""
 
 
-class EpisodeVoltageTriggerError(EpisodeError):
-    """Exception name kept for callers that still import it.
-
-    The websocket client treats status 701 as standby and does not raise this.
-    """
-
-
 class EpisodeCommandError(EpisodeError):
     """Amp returned a non-success status."""
 

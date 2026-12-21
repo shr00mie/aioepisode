@@ -1,9 +1,7 @@
 """Protocol constants for the Episode EA-RSP websocket JSON API.
 
-The client talks to ``ws://<host>/ws``. Command names that begin with
-``get_`` or ``set_`` identify fields for the public methods. The client
-maps them to websocket ``configure`` and ``eq_settings`` messages and
-does not send those command names to the amplifier.
+The client talks to ``ws://<host>/ws``. Field names match the keys used by websocket ``configure`` and
+``eq_settings`` messages.
 
 Zone and input indexes start at 0. Volume is a percentage from 0 to 100.
 """
@@ -75,7 +73,7 @@ TYPE_HEARTBEAT: Final = "heartbeat_request"
 MIN_COMMAND_INTERVAL_SECONDS: Final = 0.05
 POWER_WAKE_SECONDS: Final = 1.5
 POWER_WAKE_TIMEOUT_SECONDS: Final = 15.0
-FRAME_LOG_MAX: Final = 100
+MESSAGE_LOG_MAX: Final = 100
 
 SOURCE_DISCONNECTED: Final = -1
 
@@ -89,71 +87,42 @@ ATTR_VALUE: Final = "value"
 TYPE_LOGIN: Final = "login"
 TYPE_DEVICE_REBOOT: Final = "device_reboot"
 
-TYPE_GET_AMPNAME: Final = "get_ampname"
-TYPE_GET_POWERSTATUS: Final = "get_powerstatus"
-TYPE_GET_AUTOMODE: Final = "get_automode"
-TYPE_GET_IP: Final = "get_ip"
-TYPE_GET_INPUTNAME: Final = "get_inputname"
-TYPE_GET_INPUTVOL: Final = "get_inputvol"
-TYPE_GET_OUTPUTNAME: Final = "get_outputname"
-TYPE_GET_OUTPUTVOL: Final = "get_outputvol"
-TYPE_GET_MUTEOUTPUT: Final = "get_muteoutput"
-TYPE_GET_OUTPUTSOURCE1: Final = "get_outputsource1"
-TYPE_GET_OUTPUTSOURCE2: Final = "get_outputsource2"
-TYPE_GET_OUTPUTSOURCE2MODE: Final = "get_outputsource2mode"
-TYPE_GET_BRIDGEMODE: Final = "get_bridgemode"
-TYPE_GET_STEREOMONO: Final = "get_stereomono"
-TYPE_GET_DSPPRESET: Final = "get_dsppreset"
-TYPE_GET_OUTPUTGROUP: Final = "get_outputgroup"
-TYPE_GET_MAXVOL: Final = "get_maxvol"
-TYPE_GET_TURNONVOL: Final = "get_turnonvol"
-TYPE_GET_GAINOFFSET: Final = "get_gainoffset"
-TYPE_GET_LOWTILTENABLE: Final = "get_lowtiltenable"
-TYPE_GET_LOWTILTFREQ: Final = "get_lowtiltfreq"
-TYPE_GET_LOWTILTGAIN: Final = "get_lowtiltgain"
-TYPE_GET_HIGHTILTENABLE: Final = "get_hightiltenable"
-TYPE_GET_HIGHTILTFREQ: Final = "get_hightiltfreq"
-TYPE_GET_HIGHTILTGAIN: Final = "get_hightiltgain"
-TYPE_GET_LOWPASSENABLE: Final = "get_lowpassenable"
-TYPE_GET_LOWPASSFREQ: Final = "get_lowpassfreq"
-TYPE_GET_LOWPASSFILTER: Final = "get_lowpassfilter"
-TYPE_GET_HIGHPASSENABLE: Final = "get_highpassenable"
-TYPE_GET_HIGHPASSFREQ: Final = "get_highpassfreq"
-TYPE_GET_HIGHPASSFILTER: Final = "get_highpassfilter"
-TYPE_GET_DELAYMS: Final = "get_delayms"
-TYPE_GET_LIMITER: Final = "get_limiter"
-TYPE_GET_TEMPERATURE: Final = "get_temperature"
+FIELD_DEVICE_NAME: Final = "devicename"
+FIELD_POWER_STATUS: Final = "power_status"
+FIELD_AUTO_MODE: Final = "autoonmethod"
+FIELD_NETWORK_INFO: Final = "networkinfo"
+FIELD_INPUT_NAME: Final = "input_name"
+FIELD_INPUT_LEVEL_TRIM: Final = "input_level_trim"
+FIELD_OUTPUT_NAME: Final = "output_name"
+FIELD_OUTPUT_VOLUME: Final = "output_volume"
+FIELD_OUTPUT_MUTE: Final = "output_mute"
+FIELD_OUTPUT_SOURCE1: Final = "output_source1"
+FIELD_OUTPUT_SOURCE2: Final = "output_source2"
+FIELD_OUTPUT_SOURCE2_MODE: Final = "output_source2_mode"
+FIELD_BRIDGE_MODE: Final = "bridge_mode"
+FIELD_STEREO_OR_MONO: Final = "stereo_or_mono"
+FIELD_DSP_PRESET: Final = "dsp_preset"
+FIELD_OUTPUT_GROUP: Final = "output_group"
+FIELD_MAX_VOLUME: Final = "max_volume"
+FIELD_TURNON_VOLUME: Final = "turnon_volume"
+FIELD_GAIN_OFFSET: Final = "gain_offset"
+FIELD_LOW_TILT_ENABLE: Final = "low_tilt_enable"
+FIELD_LOW_TILT_FREQ: Final = "low_tilt_freq"
+FIELD_LOW_TILT_GAIN: Final = "low_tilt_filter"
+FIELD_HIGH_TILT_ENABLE: Final = "high_tilt_enable"
+FIELD_HIGH_TILT_FREQ: Final = "high_tilt_freq"
+FIELD_HIGH_TILT_GAIN: Final = "high_tilt_filter"
+FIELD_LOW_PASS_ENABLE: Final = "low_pass_enable"
+FIELD_LOW_PASS_FREQ: Final = "low_pass_freq"
+FIELD_LOW_PASS_FILTER: Final = "low_pass_filter"
+FIELD_HIGH_PASS_ENABLE: Final = "high_pass_enable"
+FIELD_HIGH_PASS_FREQ: Final = "high_pass_freq"
+FIELD_HIGH_PASS_FILTER: Final = "high_pass_filter"
+FIELD_DELAY: Final = "delay_sec"
+FIELD_LIMITER: Final = "limiter_level"
+FIELD_TEMPERATURE: Final = "temperature"
 
-TYPE_SET_POWERSTATUS: Final = "set_powerstatus"
-TYPE_SET_AUTOMODE: Final = "set_automode"
-TYPE_SET_OUTPUTVOL: Final = "set_outputvol"
-TYPE_SET_OUTPUTVOLSIGN: Final = "set_outputvolsign"
-TYPE_SET_MUTEOUTPUT: Final = "set_muteoutput"
-TYPE_SET_OUTPUTSOURCE1: Final = "set_outputsource1"
-TYPE_SET_OUTPUTSOURCE2: Final = "set_outputsource2"
-TYPE_SET_OUTPUTSOURCE2MODE: Final = "set_outputsource2mode"
-TYPE_SET_BRIDGEMODE: Final = "set_bridgemode"
-TYPE_SET_STEREOMONO: Final = "set_stereomono"
-TYPE_SET_DSPPRESET: Final = "set_dsppreset"
-TYPE_SET_OUTPUTGROUP: Final = "set_outputgroup"
-TYPE_SET_MAXVOL: Final = "set_maxvol"
-TYPE_SET_TURNONVOL: Final = "set_turnonvol"
-TYPE_SET_INPUTVOL: Final = "set_inputvol"
-TYPE_SET_GAINOFFSET: Final = "set_gainoffset"
-TYPE_SET_LOWTILTENABLE: Final = "set_lowtiltenable"
-TYPE_SET_LOWTILTFREQ: Final = "set_lowtiltfreq"
-TYPE_SET_LOWTILTGAIN: Final = "set_lowtiltgain"
-TYPE_SET_HIGHTILTENABLE: Final = "set_hightiltenable"
-TYPE_SET_HIGHTILTFREQ: Final = "set_hightiltfreq"
-TYPE_SET_HIGHTILTGAIN: Final = "set_hightiltgain"
-TYPE_SET_LOWPASSENABLE: Final = "set_lowpassenable"
-TYPE_SET_LOWPASSFREQ: Final = "set_lowpassfreq"
-TYPE_SET_LOWPASSFILTER: Final = "set_lowpassfilter"
-TYPE_SET_HIGHPASSENABLE: Final = "set_highpassenable"
-TYPE_SET_HIGHPASSFREQ: Final = "set_highpassfreq"
-TYPE_SET_HIGHPASSFILTER: Final = "set_highpassfilter"
-TYPE_SET_DELAYMS: Final = "set_delayms"
-TYPE_SET_LIMITER: Final = "set_limiter"
+FIELD_OUTPUT_VOLUME_STEP: Final = "output_volume_step"
 
 VOL_UP: Final = "vol_up"
 VOL_DOWN: Final = "vol_down"
@@ -179,7 +148,7 @@ AUTO_MODE_LABELS: Final[dict[int, str]] = {
     AUTO_MODE_AUDIO_SENSE: "Audio Sense",
 }
 
-# Control4 DSP map (GET integers include Rock/Jazz/Custom1–8 beyond docs 0–2).
+# DSP preset values include Rock, Jazz, and Custom1–8.
 DSP_PRESETS: Final[dict[str, int]] = {
     "Flat": 0,
     "Classical": 1,
@@ -207,7 +176,7 @@ SOURCE2_MODE_OPTIONS: Final[dict[str, str]] = {
     "Mute": "2",
 }
 
-# GET docs list A–F (0–5); SET docs only document A–D. Use the wider GET range.
+# Output groups A–F use indexes 0–5.
 OUTPUT_GROUPS: Final[dict[str, int]] = {
     "A": 0,
     "B": 1,

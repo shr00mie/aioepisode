@@ -27,7 +27,6 @@ from .exceptions import (
     EpisodeCommandError,
     EpisodeDefaultPasswordError,
     EpisodeError,
-    EpisodeVoltageTriggerError,
 )
 from .models import AmpIdentity, AmpState, InputState, ZoneState
 
@@ -39,7 +38,6 @@ __all__ = [
     "EpisodeCommandError",
     "EpisodeDefaultPasswordError",
     "EpisodeError",
-    "EpisodeVoltageTriggerError",
     "INPUT_COUNT_BY_MODEL",
     "InputState",
     "KNOWN_MODELS",
